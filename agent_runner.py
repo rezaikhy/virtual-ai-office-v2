@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import services as s
@@ -112,7 +113,57 @@ def skills_block(dept_slug):
     return "\n".join(parts) + "\n"
 
 
-def build_prompt(task, agent_name, agent_title, dept_name, dept_slug=None):
+# Pesan CLI saat batas sesi/mingguan langganan habis (bukan kegagalan tugas).
+LIMIT_RE = re.compile(r"limit reached|hit your (?:usage )?limit|usage limit|session limit|weekly limit|"
+                      r"rate[_ ]limit|out of (?:extra )?usage|batas penggunaan", re.IGNORECASE)
+RETRY_MINUTES = 30        # jam reset tak terbaca -> coba lagi tiap 30 menit (ditolak cepat, tanpa kuota)
+MEMORY_CHARS = 1500       # ukuran peta memori per tugas
+
+
+def limit_resume_at(text, now=None):
+    """None bila bukan pesan batas; selain itu waktu lokal kapan dicoba lagi."""
+    if not text or not LIMIT_RE.search(text):
+        return None
+    now = now or datetime.now()
+    epoch = re.search(r"\|(\d{10})\b", text)
+    if epoch:
+        return max(datetime.fromtimestamp(int(epoch.group(1))), now) + timedelta(minutes=1)
+    m = re.search(r"resets?\s+(?:at\s+)?(?:[A-Za-z]{3}\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?", text, re.IGNORECASE)
+    if m:
+        hour, minute, ampm = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+        if ampm == "pm" and hour < 12:
+            hour += 12
+        if ampm == "am" and hour == 12:
+            hour = 0
+        if hour < 24 and minute < 60:
+            at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            return (at if at > now else at + timedelta(days=1)) + timedelta(minutes=1)
+    return now + timedelta(minutes=RETRY_MINUTES)
+
+
+def memory_digest(text, limit=MEMORY_CHARS):
+    """Ringkas hasil kerja secara lokal (tanpa Claude): judul & poin utama saja."""
+    keep, size = [], 0
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not re.match(r"(#{1,4}\s|[-*]\s|\d+[.)]\s)", line):
+            continue
+        line = line[:160]
+        if size + len(line) > limit:
+            break
+        keep.append(line)
+        size += len(line) + 1
+    return "\n".join(keep) if keep else (text or "").strip()[:limit]
+
+
+def memory_block(notes):
+    if not notes:
+        return ""
+    return ("\nPeta memori tugas ini (ringkasan hasil sebelumnya; jangan mulai dari nol, "
+            "lanjutkan dan sempurnakan dari sini):\n" + notes + "\n")
+
+
+def build_prompt(task, agent_name, agent_title, dept_name, dept_slug=None, memory=""):
     return (
         f"Anda adalah {agent_name or 'agen'}"
         f"{', ' + agent_title if agent_title else ''} di departemen {dept_name} "
@@ -124,6 +175,7 @@ def build_prompt(task, agent_name, agent_title, dept_name, dept_slug=None):
         f"Judul tugas: {task['title']}\n"
         f"Prioritas: {s.PRIORITY_LABELS.get(task['priority'], task['priority'])}\n"
         f"Deskripsi:\n{task['description'] or '-'}\n"
+        f"{memory_block(memory)}"
     )
 
 
@@ -190,7 +242,9 @@ def begin_task_run(db_path, con, task_id, actor_id):
         s.audit(con, actor_id, "agent_run_started", "task", task_id,
                 {"title": task["title"], "run_id": run_id, "model": model})
         notify_ids = set(s.owner_ids(con)) | {task["agent_user_id"], actor_id}
-    prompt = build_prompt(task, task["agent_name"], task["agent_title"] or "", task["dept_name"], task["dept_slug"])
+    mem = con.execute("SELECT notes FROM task_memory WHERE task_id = ?", (task_id,)).fetchone()
+    prompt = build_prompt(task, task["agent_name"], task["agent_title"] or "", task["dept_name"], task["dept_slug"],
+                          mem["notes"] if mem else "")
     start(db_path, run_id, task_id, prompt, task["difficulty"], actor_id, notify_ids - {None}, f"/tasks/{task_id}")
     return True, f"{task['agent_name'] or 'Agen'} mulai mengerjakan dengan {model}."
 
@@ -251,6 +305,24 @@ def start_chat(db_path, reply_id, prompt):
     threading.Thread(target=work, daemon=True, name=f"agent-chat-{reply_id}").start()
 
 
+def pause_run(con, run_id, task_id, text, resume_at, actor_id, notify_ids, link):
+    """Batas sesi habis: bukan gagal. Run dibatalkan, tugas ditunda lalu dilanjutkan otomatis oleh Zahra."""
+    resume = resume_at.strftime("%Y-%m-%dT%H:%M")
+    with con:
+        con.execute("DELETE FROM task_runs WHERE id = ?", (run_id,))
+        con.execute(
+            "INSERT INTO task_memory (task_id, paused_at, resume_after, pause_reason, attempts)"
+            " VALUES (?, CURRENT_TIMESTAMP, ?, ?, 1) ON CONFLICT(task_id) DO UPDATE SET"
+            " paused_at = CURRENT_TIMESTAMP, resume_after = excluded.resume_after,"
+            " pause_reason = excluded.pause_reason, attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP",
+            (task_id, resume, text[:300]))
+        title = con.execute("SELECT title FROM tasks WHERE id = ?", (task_id,)).fetchone()["title"]
+        when = s.fmt_dt(resume, utc=False)
+        s.audit(con, actor_id, "agent_run_paused", "task", task_id, {"title": title, "resume": when})
+        s.notify(con, notify_ids, "task",
+                 f"Zahra: {title} ditunda — batas sesi Claude habis, dilanjutkan otomatis {when}", link)
+
+
 def start(db_path, run_id, task_id, prompt, difficulty, actor_id, notify_ids, link):
     """Jalankan di thread latar agar halaman tidak menunggu."""
     def work():
@@ -258,12 +330,21 @@ def start(db_path, run_id, task_id, prompt, difficulty, actor_id, notify_ids, li
             ok, text = call_claude(prompt, difficulty)
         con = s.connect(db_path)
         try:
+            resume_at = None if ok else limit_resume_at(text)
+            if resume_at is not None:
+                pause_run(con, run_id, task_id, text, resume_at, actor_id, notify_ids, link)
+                return
             with con:
                 con.execute(
                     "UPDATE task_runs SET status = ?, output = ?, error = ?, finished_at = CURRENT_TIMESTAMP"
                     " WHERE id = ?",
                     ("done" if ok else "failed", text if ok else "", "" if ok else text, run_id),
                 )
+                if ok:   # peta memori ringkas untuk pengerjaan berikutnya; status tunda dibersihkan
+                    con.execute(
+                        "INSERT INTO task_memory (task_id, notes) VALUES (?, ?) ON CONFLICT(task_id) DO UPDATE SET"
+                        " notes = excluded.notes, paused_at = NULL, resume_after = NULL, pause_reason = NULL,"
+                        " attempts = 0, updated_at = CURRENT_TIMESTAMP", (task_id, memory_digest(text)))
                 title = con.execute("SELECT title FROM tasks WHERE id = ?", (task_id,)).fetchone()["title"]
                 s.audit(con, actor_id, "agent_run_finished", "task", task_id, {
                     "title": title, "run_id": run_id, "ok": ok,

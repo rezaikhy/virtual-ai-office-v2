@@ -71,7 +71,7 @@
       <p class="small">Diproses <b>{{ watch.progress.in_progress }}</b> · Menunggu <b>{{ watch.progress.queued }}</b> · Persetujuan <b>{{ watch.progress.waiting_approval }}</b> · Selesai hari ini <b>{{ watch.progress.done }}</b> · Gagal <b>{{ watch.progress.failed }}</b></p>
       {% if watch.findings %}
       <ul class="guard-list">
-        {% for f in watch.findings[:8] %}<li class="{{ 'bad' if f.level == 'bad' else '' }}"><a href="{{ f.link }}">{{ '✗' if f.level == 'bad' else '!' }} {{ f.text }}</a></li>{% endfor %}
+        {% for f in watch.findings[:8] %}<li class="{{ 'bad' if f.level == 'bad' else '' }}"><a href="{{ f.link }}">{{ '✗' if f.level == 'bad' else '⏸' if f.level == 'info' else '!' }} {{ f.text }}</a></li>{% endfor %}
       </ul>
       {% else %}<p class="small">Semua agen berjalan normal.</p>{% endif %}
     </div>

@@ -317,11 +317,11 @@ class ClaudeRunTests(Base):
     def test_failed_run_recorded_and_done_task_refused(self):
         self.auth.return_value = (True, "ok")
         self.call.side_effect = None
-        self.call.return_value = (False, "Batas penggunaan tercapai")
+        self.call.return_value = (False, "API Error: 500")
         tid = self.new_task(title="Run gagal", difficulty="low")
         self.c.post(f"/tasks/{tid}/run")
         run = self.wait_run(tid)
-        self.assertEqual((run["status"], run["error"], run["model"]), ("failed", "Batas penggunaan tercapai", "Claude Haiku"))
+        self.assertEqual((run["status"], run["error"], run["model"]), ("failed", "API Error: 500", "Claude Haiku"))
         self.c.post(f"/tasks/{tid}/status", data={"status": "done"})
         self.c.post(f"/tasks/{tid}/run")
         self.assertEqual(db().execute("SELECT COUNT(*) FROM task_runs WHERE task_id = ?", (tid,)).fetchone()[0], 1)
@@ -801,3 +801,52 @@ class SupervisorTests(Base):
         env.write_text("SECRET_KEY=abc\nOFFICE_REMOTE=1\n")
         self.assertTrue(cg.check_dotenv(env)["ok"])
         self.assertTrue(cg.check_hosting()["ok"])
+
+
+class PauseAndMemoryTests(Base):
+    """Batas sesi habis -> ditunda (bukan gagal), dilanjutkan otomatis dengan peta memori ringkas."""
+
+    def wait_run(self, tid, cond):
+        for _ in range(50):
+            if cond():
+                return
+            time.sleep(0.1)
+        self.fail("pengerjaan tidak selesai")
+
+    def test_limit_parsing(self):
+        ar = office.agent_runner
+        now = datetime(2026, 11, 28, 23, 0)
+        self.assertEqual(ar.limit_resume_at("5-hour limit reached ∙ resets 3am", now), datetime(2026, 11, 29, 3, 1))
+        self.assertEqual(ar.limit_resume_at("You've hit your limit · resets 3:10pm", now), datetime(2026, 11, 29, 15, 11))
+        self.assertEqual(ar.limit_resume_at("Session limit reached", now), datetime(2026, 11, 28, 23, 30))
+        self.assertIsNone(ar.limit_resume_at("API Error: 500", now))
+        self.assertIsNone(ar.limit_resume_at("Melebihi batas waktu 15 menit.", now))
+
+    def test_pause_then_resume_with_memory(self):
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (False, "5-hour limit reached ∙ resets 3am")
+        tid = self.new_task(title="Tugas panjang", run_now="1")
+        mem = lambda: db().execute("SELECT * FROM task_memory WHERE task_id = ?", (tid,)).fetchone()
+        self.wait_run(tid, lambda: mem() is not None)
+        self.assertIsNone(db().execute("SELECT 1 FROM task_runs WHERE task_id = ?", (tid,)).fetchone())  # bukan gagal
+        self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid,)).fetchone()[0], "in_progress")
+        self.assertTrue(db().execute("SELECT 1 FROM notifications WHERE title LIKE '%Tugas panjang ditunda%'").fetchone())
+        self.assertFalse([f for f in office.supervisor.findings(db()) if f["key"].startswith("runfail:")
+                          and f["link"] == f"/tasks/{tid}"])
+        # belum waktunya -> tidak dilanjutkan
+        self.assertEqual(office.supervisor.resume_paused(str(DB), datetime(2026, 1, 1)), 0)
+        # sesi pulih -> Zahra melanjutkan; hasil diringkas jadi peta memori
+        self.call.return_value = (True, "# Hasil\n- bagian satu selesai\n- bagian dua selesai\nparagraf panjang")
+        self.assertEqual(office.supervisor.resume_paused(str(DB), datetime(2099, 1, 1)), 1)
+        self.wait_run(tid, lambda: mem()["resume_after"] is None)
+        self.assertEqual(mem()["notes"], "# Hasil\n- bagian satu selesai\n- bagian dua selesai")
+        # pengerjaan berikutnya membaca peta memori, bukan hasil lengkap
+        self.call.return_value = (True, "## Revisi\n- ok")
+        self.c.post(f"/tasks/{tid}/run")
+        self.wait_run(tid, lambda: "Revisi" in (mem()["notes"] or ""))
+        prompt = self.call.call_args[0][0]
+        self.assertIn("Peta memori tugas ini", prompt)
+        self.assertIn("- bagian dua selesai", prompt)
+        self.assertNotIn("paragraf panjang", prompt)
+        self.assertIn("Peta Memori Tugas", self.c.get(f"/tasks/{tid}").get_data(as_text=True))

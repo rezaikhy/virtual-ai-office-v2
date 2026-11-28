@@ -169,6 +169,7 @@ ACTIVITY_TEXT = {
     "department_updated": ("Departemen diperbarui: {name}", "agent"),
     "agent_run_started": ("{title}: mulai dikerjakan {model}", "status"),
     "agent_run_finished": ("{title}: {model} {run_state}", "decision"),
+    "agent_run_paused": ("{title}: ditunda (batas sesi Claude), lanjut otomatis {resume}", "status"),
     "routine_triggered": ("Tugas rutin dijalankan ({mode}): {title}", "task"),
     "routine_created": ("Tugas rutin baru: {title}", "task"),
     "routine_updated": ("Tugas rutin diperbarui: {title}", "task"),

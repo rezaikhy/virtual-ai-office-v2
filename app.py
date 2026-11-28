@@ -1087,6 +1087,7 @@ def task_detail(task_id):
             " WHERE r.task_id = ? ORDER BY r.id DESC LIMIT 10",
             (task_id,),
         ).fetchall()
+        memory = con.execute("SELECT * FROM task_memory WHERE task_id = ?", (task_id,)).fetchone()
     if g.is_owner:
         allowed = [k for k in s.STATUS_LABELS if k != "waiting_approval"]
     else:
@@ -1095,7 +1096,7 @@ def task_detail(task_id):
     claude_ready = agent_runner.auth_check() if can_work else (False, "")
     return render_template("task_detail.html", task=task, history=history, approvals=approvals,
                            allowed=allowed, can_work=can_work, runs=runs, claude_ready=claude_ready,
-                           running=any(r["status"] == "running" for r in runs))
+                           running=any(r["status"] == "running" for r in runs), memory=memory)
 
 
 @app.post("/tasks/<int:task_id>/run")
@@ -1276,6 +1277,7 @@ def task_delete(task_id):
         # Riwayat persetujuan tetap disimpan (tautan ke tugas dilepas); hasil kerja Claude ikut dihapus.
         con.execute("UPDATE approvals SET task_id = NULL WHERE task_id = ?", (task_id,))
         con.execute("DELETE FROM task_runs WHERE task_id = ?", (task_id,))
+        con.execute("DELETE FROM task_memory WHERE task_id = ?", (task_id,))
         con.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         s.audit(con, g.user["id"], "task_deleted", "task", task_id,
                 {"title": task["title"], "status": task["status"]})
@@ -1746,6 +1748,7 @@ def startup_cost_check():
 def supervise():
     """Putaran pengawasan Zahra: aturan lokal, tanpa Claude/kuota."""
     supervisor.review(DATABASE_PATH)
+    supervisor.resume_paused(DATABASE_PATH)
     con = s.connect(DATABASE_PATH)
     try:
         recent = con.execute("SELECT 1 FROM audit_log WHERE action = 'cost_check'"

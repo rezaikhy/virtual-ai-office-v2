@@ -64,6 +64,10 @@
       <p class="muted small">Agen memakai {{ S.DIFFICULTY[task.difficulty].model }} sesuai kesulitan
         "{{ S.DIFFICULTY[task.difficulty].label }}", lewat Claude Code di komputer ini dengan akun langganan Anda.
         Tanpa API key dan tanpa tagihan tambahan; memakai kuota paket.</p>
+      {% if memory and memory.resume_after and not running %}
+        <p class="notice info">Ditunda karena batas sesi Claude habis (bukan gagal). Zahra melanjutkan otomatis
+          {{ memory.resume_after|local_dt }}{% if memory.attempts > 1 %} · percobaan ke-{{ memory.attempts }}{% endif %}.</p>
+      {% endif %}
       {% if running %}
         <p class="notice info">Sedang dikerjakan… halaman diperbarui otomatis.</p>
       {% elif not claude_ready[0] %}
@@ -90,6 +94,15 @@
     {% endif %}
   </div>
 </div>
+
+{% if memory and memory.notes %}
+<div class="card">
+  <h2>Peta Memori Tugas</h2>
+  <p class="muted small">Ringkasan lokal hasil sebelumnya (tanpa kuota). Saat dilanjutkan, agen hanya membaca ringkasan ini,
+    bukan seluruh hasil lama, agar hemat kuota sesi.</p>
+  <div class="run-output pre">{{ memory.notes }}</div>
+</div>
+{% endif %}
 
 {% if runs %}
 <div class="card">

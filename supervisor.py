@@ -4,7 +4,7 @@ Murni aturan lokal di database: tidak memanggil Claude, tidak memakai kuota, tan
 Temuan baru dicatat di audit log dan diteruskan ke Owner sebagai notifikasi (sekali per temuan).
 """
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import services as s
 
@@ -63,7 +63,41 @@ def findings(con, now=None):
     if last and '"ok":false' in last["details"]:
         out.append({"key": f"cost:{last['id']}", "level": "bad", "link": "/",
                     "text": "Pemeriksaan biaya terakhir menemukan masalah (API berbayar/tagihan)"})
+    # Tugas tertunda karena batas sesi: informasi saja (sudah dilaporkan saat ditunda), bukan kegagalan.
+    for m in con.execute(
+            "SELECT m.task_id, m.resume_after, t.title FROM task_memory m JOIN tasks t ON t.id = m.task_id"
+            " WHERE m.resume_after IS NOT NULL AND t.status IN ('queued', 'in_progress')"):
+        out.append({"key": f"paused:{m['task_id']}", "level": "info", "link": f"/tasks/{m['task_id']}",
+                    "text": f"Ditunda (batas sesi Claude): {m['title']} — lanjut otomatis "
+                            f"{s.fmt_dt(m['resume_after'], utc=False)}"})
     return out
+
+
+def due_resumes(con, now):
+    """Tugas tertunda yang jam reset-nya sudah lewat dan tidak sedang dikerjakan."""
+    return [r[0] for r in con.execute(
+        "SELECT m.task_id FROM task_memory m JOIN tasks t ON t.id = m.task_id"
+        " WHERE m.resume_after IS NOT NULL AND m.resume_after <= ? AND t.status IN ('queued', 'in_progress')"
+        " AND NOT EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id = m.task_id AND r.status = 'running')",
+        (now.strftime("%Y-%m-%dT%H:%M"),))]
+
+
+def resume_paused(db_path, now=None):
+    """Lanjutkan tugas tertunda. Bila batas masih habis, CLI menolak cepat (tanpa kuota) dan tugas ditunda lagi."""
+    import agent_runner  # lokal: hindari import melingkar
+    now = now or datetime.now()
+    con = s.connect(db_path)
+    try:
+        resumed = 0
+        for task_id in due_resumes(con, now):
+            retry = (now + timedelta(minutes=agent_runner.RETRY_MINUTES)).strftime("%Y-%m-%dT%H:%M")
+            with con:   # cegah dobel bila percobaan ini tidak berjalan
+                con.execute("UPDATE task_memory SET resume_after = ? WHERE task_id = ?", (retry, task_id))
+            ok, _ = agent_runner.begin_task_run(db_path, con, task_id, None)
+            resumed += ok
+        return resumed
+    finally:
+        con.close()
 
 
 def progress(con):
@@ -90,7 +124,7 @@ def review(db_path, now=None):
     try:
         with con:
             by = team_label(con)
-            new = [f for f in findings(con, now) if not _flagged(con, f["key"])]
+            new = [f for f in findings(con, now) if f["level"] != "info" and not _flagged(con, f["key"])]
             for f in new:
                 _report(con, f["key"], f["text"], f["link"], by)
             digest = f"digest:{now.date().isoformat()}"
