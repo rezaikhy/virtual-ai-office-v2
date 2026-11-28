@@ -228,7 +228,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary-sof
 .filters label { flex-direction: row; align-items: center; gap: 8px; }
 .filters select, .filters input[type="date"] { width: auto; }
 .search { position: relative; flex: 1 1 240px; }
-.search .ic { position: absolute; left: 12px; color: var(--faint); }
+.search .ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); }
 .search input { padding-left: 38px; }
 
 /* ---------- dashboard ---------- */
@@ -514,12 +514,57 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
   .dept-hero { grid-template-columns: 1fr; }
   .office-map { aspect-ratio: 1.1; }
 }
+@media (max-width: 1100px) { .dash-grid .map-card { position: static; } }
+
+/* HP: menu samping tanpa bayangan saat tertutup */
+@media (max-width: 860px) {
+  .sidebar { box-shadow: none; }
+  .sidebar.open { box-shadow: 10px 0 30px rgba(0, 0, 0, .3); }
+  html, body { overflow-x: hidden; }
+}
+
+/* HP: tabel menjadi kartu bertumpuk, filter selebar layar */
+@media (max-width: 640px) {
+  .table.stack thead { display: none; }
+  .table.stack, .table.stack tbody { display: block; }
+  .table.stack tr { display: block; padding: 12px 2px; border-bottom: 1px solid var(--border); }
+  .table.stack tr[hidden] { display: none; }
+  .table.stack td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border: 0; text-align: right; }
+  .table.stack td::before { content: attr(data-label); color: var(--muted); font-size: 12px; text-align: left; flex: none; }
+  .table.stack td.cell-title { display: block; text-align: left; font-size: 14.5px; padding-bottom: 6px; }
+  .table.stack td.cell-title::before { content: none; }
+  .table.stack td.row-actions { flex-wrap: wrap; justify-content: flex-start; padding-top: 8px; }
+  .table.stack td.row-actions::before { content: none; }
+  .table.stack progress { max-width: 140px; }
+  .table-wrap { margin: 0; overflow: visible; }
+  .filters { flex-direction: column; align-items: stretch; }
+  .filters label, .filters .search { flex: none; width: 100%; }
+  .filters select, .filters input[type="date"] { width: 100%; }
+  .card { padding: 14px 14px; }
+  .tabs { gap: 6px; }
+  .tabs a, .tabs button { padding: 6px 10px; font-size: 12px; }
+  .card-head .actions.tight { width: 100%; }
+  .card-head .actions.tight .btn { flex: 1; }
+  /* Kantor Virtual: panel cari ringkas agar peta cepat terlihat */
+  .office-filter { gap: 8px; }
+  .office-filter h2 { font-size: 15px; }
+  .agent-pick { max-height: 170px; min-height: 0; }
+  .office-map { min-height: 240px; }
+  /* popup agen penuh layar di HP */
+  .drawer.modal { padding: 0; align-items: stretch; }
+  .modal .drawer-panel { max-height: 100vh; height: 100%; border-radius: 0; }
+  .decision { flex-direction: column; align-items: stretch; }
+  .decision .btn { width: 100%; }
+  .chat-form { flex-direction: column; align-items: stretch; }
+  .mode { flex-basis: 100%; }
+}
+
 @media (max-width: 480px) {
   .kpis { gap: 10px; }
   .kpi { padding: 12px; gap: 10px; }
   .kpi-ic { width: 36px; height: 36px; }
   .kpi .go { display: none; }
   .stat-row { gap: 14px; flex-wrap: wrap; }
-  .kv { grid-template-columns: 1fr; gap: 2px; }
-  .kv dd { text-align: left; margin-bottom: 8px; }
+  .kv { grid-template-columns: minmax(96px, auto) 1fr; gap: 8px 12px; font-size: 12.5px; }
+  .kv dd { overflow-wrap: anywhere; }
 }

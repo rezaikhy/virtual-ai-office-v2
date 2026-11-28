@@ -928,7 +928,7 @@ def tasks_page():
             f"SELECT t.status, COUNT(*) FROM tasks t WHERE {base_where} GROUP BY t.status", args
         ).fetchall())
         depts = con.execute("SELECT id, name FROM departments WHERE kind = 'department' ORDER BY id").fetchall()
-        agents = con.execute("SELECT id, name FROM agents ORDER BY name").fetchall() if g.is_owner else []
+        agents = con.execute("SELECT id, name, title FROM agents ORDER BY name").fetchall() if g.is_owner else []
 
     tab_counts = {k: (sum(by_status.values()) if v is None else sum(by_status.get(x, 0) for x in v))
                   for k, v in TASK_TABS.items()}
@@ -973,7 +973,7 @@ def task_form_data(con):
 def task_form_choices(con):
     depts = con.execute("SELECT id, name FROM departments WHERE kind = 'department' ORDER BY id").fetchall()
     agents = con.execute(
-        "SELECT a.id, a.name, a.department_id, d.name AS dept_name FROM agents a"
+        "SELECT a.id, a.name, a.title, a.department_id, d.name AS dept_name FROM agents a"
         " JOIN departments d ON d.id = a.department_id WHERE a.is_active = 1 ORDER BY d.id, a.name"
     ).fetchall()
     return depts, agents

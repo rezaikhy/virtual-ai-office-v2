@@ -18,7 +18,7 @@
     <label>Agen / PIC
       <select name="agent_id" data-agent-select>
         <option value="">— Belum ditentukan —</option>
-        {% for a in agents %}<option value="{{ a.id }}" data-dept="{{ a.department_id }}" {{ 'selected' if (form.agent_id or '')|string == a.id|string }}>{{ a.name }} ({{ a.dept_name }})</option>{% endfor %}
+        {% for a in agents %}<option value="{{ a.id }}" data-dept="{{ a.department_id }}" {{ 'selected' if (form.agent_id or '')|string == a.id|string }}>{{ a.name }} — {{ a.title or "Agen" }}</option>{% endfor %}
       </select></label>
   </div>
 
