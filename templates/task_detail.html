@@ -6,7 +6,11 @@
 <div class="two-col">
   <div class="card">
     <div class="card-head">{{ task_status(task.status) }}
-      {% if is_owner %}<a class="btn ghost sm" href="{{ url_for('task_edit', task_id=task.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div>
+      {% if is_owner %}<span class="actions tight">
+        <a class="btn ghost sm" href="{{ url_for('task_edit', task_id=task.id) }}">{{ icon('edit') }}Edit</a>
+        <form method="post" action="{{ url_for('task_delete', task_id=task.id) }}" data-confirm="Hapus tugas &quot;{{ task.title }}&quot;? Hasil kerja Claude untuk tugas ini ikut terhapus. Tindakan ini tidak dapat dibatalkan.">{{ csrf() }}
+          <button class="btn danger sm" type="submit">{{ icon('trash') }}Hapus</button></form>
+      </span>{% endif %}</div>
     <p class="pre">{{ task.description or 'Tidak ada deskripsi.' }}</p>
     <div class="progress-row"><progress max="100" value="{{ task.progress }}">{{ task.progress }}%</progress><span>{{ task.progress }}%</span></div>
     <dl class="kv">

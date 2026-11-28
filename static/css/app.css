@@ -544,7 +544,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
   .tabs { gap: 6px; }
   .tabs a, .tabs button { padding: 6px 10px; font-size: 12px; }
   .card-head .actions.tight { width: 100%; }
-  .card-head .actions.tight .btn { flex: 1; }
+  .card-head .actions.tight > * { flex: 1; }
+  .card-head .actions.tight .btn { width: 100%; }
   /* Kantor Virtual: panel cari ringkas agar peta cepat terlihat */
   .office-filter { gap: 8px; }
   .office-filter h2 { font-size: 15px; }

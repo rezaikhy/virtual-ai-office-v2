@@ -157,6 +157,7 @@ def initials(name):
 ACTIVITY_TEXT = {
     "task_created": ("Tugas baru dibuat: {title}", "task"),
     "task_updated": ("Tugas diperbarui: {title}", "task"),
+    "task_deleted": ("Tugas dihapus: {title}", "failed"),
     "task_status": ("{title}: {old_label} → {new_label}", "status"),
     "approval_requested": ("Persetujuan diajukan: {title}", "approval"),
     "approval_decision": ("Keputusan persetujuan: {decision_label}", "decision"),

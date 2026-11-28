@@ -52,6 +52,16 @@
       <span><strong>Otomatis</strong><small>Tugas dibuat + pop-up, lalu agen langsung mengerjakan dengan Claude (memakai kuota langganan Pro, tanpa API berbayar).</small></span></label>
   </fieldset>
 
+  {% if not routine %}
+  <fieldset class="mode-picker">
+    <legend>Jalan pertama</legend>
+    <label class="mode"><input type="radio" name="first_run" value="schedule" {{ 'checked' if form.first_run != 'now' }}>
+      <span><strong>Ikuti jadwal</strong><small>Tugas pertama dibuat saat jam &amp; hari terpilih tiba.</small></span></label>
+    <label class="mode"><input type="radio" name="first_run" value="now" {{ 'checked' if form.first_run == 'now' }}>
+      <span><strong>Jalankan sekarang</strong><small>Tugas pertama langsung dibuat saat disimpan (sesuai mode Manual/Otomatis), lalu berikutnya mengikuti jadwal.</small></span></label>
+  </fieldset>
+  {% endif %}
+
   <label>Tingkat kesulitan → level Claude
     <select name="difficulty">
       {% for k, d in S.DIFFICULTY.items() %}<option value="{{ k }}" {{ 'selected' if (form.difficulty or 'medium') == k }}>{{ d.label }} → {{ d.model }}</option>{% endfor %}

@@ -33,7 +33,16 @@
     <select name="difficulty">
       {% for k, d in S.DIFFICULTY.items() %}<option value="{{ k }}" {{ 'selected' if (form.difficulty or 'medium') == k }}>{{ d.label }} → {{ d.model }}</option>{% endfor %}
     </select>
-    <small class="muted">Agen wajib memakai level ini. Saat ini hanya dicatat; Claude belum dipanggil sehingga tidak ada biaya API.</small></label>
+    <small class="muted">Agen memakai level ini saat mengerjakan lewat Claude Code (kuota langganan Pro, tanpa API berbayar).</small></label>
+  {% if not task %}
+  <fieldset class="mode-picker">
+    <legend>Setelah disimpan</legend>
+    <label class="mode"><input type="radio" name="run_now" value="0" {{ 'checked' if form.run_now != '1' }}>
+      <span><strong>Masuk antrean</strong><small>Tugas menunggu; dikerjakan nanti oleh agen atau lewat tombol "Kerjakan dengan Claude".</small></span></label>
+    <label class="mode"><input type="radio" name="run_now" value="1" {{ 'checked' if form.run_now == '1' }}>
+      <span><strong>Langsung kerjakan sekarang</strong><small>Agen langsung mengerjakan dengan Claude saat disimpan (memakai kuota Pro).</small></span></label>
+  </fieldset>
+  {% endif %}
   <div class="actions">
     <button class="btn" type="submit">Simpan</button>
     <a class="btn ghost" href="{{ url_for('task_detail', task_id=task.id) if task else url_for('tasks_page') }}">Batal</a>

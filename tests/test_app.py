@@ -594,6 +594,62 @@ class SkillTests(Base):
         self.assertIn("Reno", page)
 
 
+class CreateRunDeleteTests(Base):
+    def test_task_run_now_option(self):
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (True, "selesai")
+        tid = self.new_task(title="Langsung kerjakan", run_now="1")
+        for _ in range(50):
+            run = db().execute("SELECT status FROM task_runs WHERE task_id = ?", (tid,)).fetchone()
+            if run and run["status"] != "running":
+                break
+            time.sleep(0.1)
+        self.assertEqual(run["status"], "done")
+        tid2 = self.new_task(title="Masuk antrean", run_now="0")
+        self.assertIsNone(db().execute("SELECT 1 FROM task_runs WHERE task_id = ?", (tid2,)).fetchone())
+        self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid2,)).fetchone()[0], "queued")
+
+    def test_routine_first_run_now(self):
+        self.login_as(OWNER)
+        today = datetime.now().weekday()
+        r = self.c.post("/routines/new", data={
+            "title": "Rutin langsung", "department_id": DATA_DEPT, "agent_id": AGENT, "priority": "medium",
+            "difficulty": "low", "start_time": "23:59", "days": [str(today)], "mode": "manual", "first_run": "now"})
+        tid = int(r.headers["Location"].split("/")[-1])
+        routine = db().execute("SELECT * FROM routines WHERE title = 'Rutin langsung'").fetchone()
+        self.assertEqual(db().execute("SELECT routine_id FROM tasks WHERE id = ?", (tid,)).fetchone()[0], routine["id"])
+        self.assertEqual(routine["last_run_on"], datetime.now().date().isoformat())   # tidak dobel hari ini
+        self.c.post("/routines/new", data={
+            "title": "Rutin jadwal", "department_id": DATA_DEPT, "priority": "medium", "difficulty": "low",
+            "start_time": "23:59", "days": [str(today)], "mode": "manual", "first_run": "schedule"})
+        sched = db().execute("SELECT * FROM routines WHERE title = 'Rutin jadwal'").fetchone()
+        self.assertEqual(db().execute("SELECT COUNT(*) FROM tasks WHERE routine_id = ?", (sched["id"],)).fetchone()[0], 0)
+
+    def test_delete_task_keeps_approval_history(self):
+        tid = self.new_task(title="Akan dihapus")
+        self.c.post(f"/tasks/{tid}/request-approval", data={"reason": "uji hapus"})
+        appr = db().execute("SELECT id FROM approvals WHERE task_id = ?", (tid,)).fetchone()[0]
+        self.login_as(AGENT_USER)
+        self.assertEqual(self.c.post(f"/tasks/{tid}/delete").status_code, 403)
+        self.login_as(OWNER)
+        r = self.c.post(f"/tasks/{tid}/delete")
+        self.assertEqual(r.headers["Location"], "/tasks")
+        self.assertIsNone(db().execute("SELECT 1 FROM tasks WHERE id = ?", (tid,)).fetchone())
+        self.assertIsNone(db().execute("SELECT task_id FROM approvals WHERE id = ?", (appr,)).fetchone()[0])
+        self.assertTrue(db().execute("SELECT 1 FROM audit_log WHERE action = 'task_deleted' AND entity_id = ?", (str(tid),)).fetchone())
+        self.assertEqual(self.c.post(f"/tasks/{tid}/delete").status_code, 404)
+
+    def test_cannot_delete_while_claude_running(self):
+        tid = self.new_task(title="Sedang jalan")
+        c = db()
+        c.execute("INSERT INTO task_runs (task_id, difficulty, model, status) VALUES (?, 'low', 'Claude Haiku', 'running')", (tid,))
+        c.commit()
+        c.close()
+        self.c.post(f"/tasks/{tid}/delete")
+        self.assertIsNotNone(db().execute("SELECT 1 FROM tasks WHERE id = ?", (tid,)).fetchone())
+
+
 class RemoteModeTests(unittest.TestCase):
     """Mode jarak jauh dijalankan di proses terpisah karena konfigurasi dibaca saat import."""
 

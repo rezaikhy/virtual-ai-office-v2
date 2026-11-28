@@ -1012,6 +1012,9 @@ def task_new():
                              f"Tugas baru untuk Anda: {data['title']}",
                              url_for("task_detail", task_id=tid), skip=g.user["id"])
                 flash("Tugas berhasil dibuat.", "success")
+                if request.form.get("run_now") == "1":
+                    ok, msg = agent_runner.begin_task_run(DATABASE_PATH, con, tid, g.user["id"])
+                    flash(msg, "success" if ok else "error")
                 return redirect(url_for("task_detail", task_id=tid))
             except ValueError as exc:
                 flash(str(exc), "error")
@@ -1169,6 +1172,16 @@ def routine_form(routine_id=None):
                 s.audit(con, g.user["id"], "routine_updated" if routine else "routine_created", "routine", rid,
                         {"title": data["title"], "days": data["days"], "time": data["start_time"], "mode": data["mode"]})
             flash("Tugas rutin disimpan.", "success")
+            if not routine and request.form.get("first_run") == "now":
+                now = datetime.now()
+                created = load_routine(con, rid)
+                task_id = scheduler.trigger(DATABASE_PATH, con, created, now, g.user["id"], forced=True)
+                if now.weekday() in scheduler.parse_days(created["days"]):
+                    # sudah dijalankan hari ini -> jadwal hari ini tidak menjalankannya lagi
+                    with con:
+                        con.execute("UPDATE routines SET last_run_on = ? WHERE id = ?", (now.date().isoformat(), rid))
+                flash("Jalan pertama sudah dibuat sekarang; berikutnya mengikuti jadwal.", "success")
+                return redirect(url_for("task_detail", task_id=task_id))
             return redirect(url_for("routines_page"))
         except ValueError as exc:
             flash(str(exc), "error")
@@ -1240,6 +1253,26 @@ def service_worker():
     resp.headers["Content-Type"] = "application/javascript"
     resp.headers["Service-Worker-Allowed"] = "/"
     return resp
+
+
+@app.post("/tasks/<int:task_id>/delete")
+@owner_required
+def task_delete(task_id):
+    con = get_db()
+    task = load_task(con, task_id)
+    agent_runner.expire_stale(con)
+    if con.execute("SELECT 1 FROM task_runs WHERE task_id = ? AND status = 'running'", (task_id,)).fetchone():
+        flash("Tugas sedang dikerjakan Claude; tunggu sampai selesai sebelum menghapus.", "error")
+        return redirect(url_for("task_detail", task_id=task_id))
+    with con:
+        # Riwayat persetujuan tetap disimpan (tautan ke tugas dilepas); hasil kerja Claude ikut dihapus.
+        con.execute("UPDATE approvals SET task_id = NULL WHERE task_id = ?", (task_id,))
+        con.execute("DELETE FROM task_runs WHERE task_id = ?", (task_id,))
+        con.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        s.audit(con, g.user["id"], "task_deleted", "task", task_id,
+                {"title": task["title"], "status": task["status"]})
+    flash(f"Tugas \"{task['title']}\" dihapus. Catatan audit tetap tersimpan.", "success")
+    return redirect(url_for("tasks_page"))
 
 
 @app.post("/tasks/<int:task_id>/status")
