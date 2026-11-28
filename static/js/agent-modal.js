@@ -86,6 +86,28 @@
     });
   }
 
+  function renderGuard(a) {
+    const box = $("[data-a-guard]");
+    if (!box) return;
+    box.hidden = !a.is_guard;
+    if (!a.is_guard) return;
+    box.classList.toggle("ok", !!(a.guard && a.guard.ok));
+    box.classList.toggle("bad", !!(a.guard && !a.guard.ok));
+    $("[data-guard-summary]").textContent = a.guard ? a.guard.summary : "Belum ada pemeriksaan.";
+    $("[data-guard-when]").textContent = a.guard ? a.guard.when : "";
+    const list = $("[data-guard-list]");
+    list.replaceChildren();
+    (a.guard ? a.guard.checks : []).forEach((c) => {
+      const li = node("li", c.ok ? "ok" : "bad", `${c.ok ? "✓" : "✗"} ${c.name}: ${c.detail}`);
+      list.append(li);
+    });
+  }
+
+  // tautan lain di halaman (mis. kartu Penjaga Biaya) yang membuka profil agen
+  document.querySelectorAll("[data-open-agent]").forEach((link) => {
+    link.addEventListener("click", (e) => { e.preventDefault(); open(link.dataset.openAgent, link); });
+  });
+
   async function open(id, from) {
     lastFocus = from || document.activeElement;
     clearTimeout(pollTimer);
@@ -131,6 +153,7 @@
     modal.querySelectorAll("[data-a-panel]").forEach((p) => { p.hidden = true; });
     renderTasks(a);
     renderHistory(a);
+    renderGuard(a);
     modal.hidden = false;
     $("[data-close]").focus();
   }

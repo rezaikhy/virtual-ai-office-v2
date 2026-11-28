@@ -39,24 +39,36 @@ def cli_path():
     return shutil.which("claude")
 
 
+def cli_auth_status():
+    """Isi `claude auth status` (dict), atau None bila CLI tidak ada. Lokal, tidak memakai kuota."""
+    exe = cli_path()
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "auth", "status"], capture_output=True, text=True,
+                             encoding="utf-8", timeout=30, env=_env())
+        return json.loads(out.stdout or "{}")
+    except (subprocess.SubprocessError, ValueError, OSError):
+        return {}
+
+
+def is_subscription(info):
+    method = str((info or {}).get("authMethod", "")).lower()
+    return (info or {}).get("apiProvider") == "firstParty" and any(k in method for k in SUBSCRIPTION_AUTH)
+
+
 def auth_check(force=False):
     """(boleh_jalan, pesan). Hasil disimpan 60 detik agar halaman tidak lambat."""
     if not force and _auth_cache["value"] and time.time() - _auth_cache["at"] < 60:
         return _auth_cache["value"]
-    exe = cli_path()
-    if not exe:
+    info = cli_auth_status()
+    if info is None:
         result = (False, "Claude Code CLI tidak ditemukan di komputer ini.")
     else:
-        try:
-            out = subprocess.run([exe, "auth", "status"], capture_output=True, text=True,
-                                 encoding="utf-8", timeout=30, env=_env())
-            info = json.loads(out.stdout or "{}")
-        except (subprocess.SubprocessError, ValueError, OSError):
-            info = {}
         method = str(info.get("authMethod", "")).lower()
         if not info.get("loggedIn"):
             result = (False, "Claude Code CLI belum login. Jalankan `claude auth login` dan pilih akun Claude (Pro).")
-        elif info.get("apiProvider") != "firstParty" or not any(k in method for k in SUBSCRIPTION_AUTH):
+        elif not is_subscription(info):
             result = (False, f"Claude Code CLI login dengan metode '{method or '?'}', bukan akun langganan. "
                              "Pengerjaan diblokir agar tidak ada tagihan API.")
         else:
@@ -119,7 +131,7 @@ def expire_stale(con):
     )
 
 
-def chat_prompt(agent, dept_name, history, tasks=()):
+def chat_prompt(agent, dept_name, history, tasks=(), extra=()):
     task_lines = [
         f"- {t['title']}: {s.STATUS_LABELS[t['status']]}, progres {t['progress']}%"
         f"{', deadline ' + s.fmt_dt(t['deadline'], utc=False) if t['deadline'] else ''}"
@@ -131,6 +143,7 @@ def chat_prompt(agent, dept_name, history, tasks=()):
         f"Tanggung jawab Anda: {agent['description'] or '-'}",
         "Tugas aktif Anda menurut sistem (data nyata, jangan mengarang angka lain):",
         *task_lines,
+        *extra,
         "Balas pesan terakhir Owner secara singkat, ramah, dan profesional dalam Bahasa Indonesia, "
         "sesuai peran Anda. Anda tidak bisa menjalankan tindakan di sistem atau mengakses file/internet; "
         "jika Owner ingin pekerjaan dikerjakan, sarankan memakai tombol 'Berikan Tugas'.",

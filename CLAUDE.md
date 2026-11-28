@@ -15,3 +15,6 @@
    SDK/HTTP client layanan luar, tanpa URL/penanda API berbayar, frontend hanya memanggil server sendiri.
 2. Jangan mengubah daftar izin di test itu tanpa persetujuan Owner; bila disetujui, sebutkan di pesan commit.
 3. Laporkan ke Owner bahwa pemeriksaan biaya sudah dijalankan dan hasilnya.
+
+Aturan pemeriksaan ada di `cost_guard.py`. Di aplikasi, Zahra (AI Manager) menjalankannya otomatis
+setiap aplikasi start dan atas permintaan Owner; hasilnya tercatat di audit log dan tampil di Beranda.

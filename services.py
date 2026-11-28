@@ -168,6 +168,7 @@ ACTIVITY_TEXT = {
     "department_updated": ("Departemen diperbarui: {name}", "agent"),
     "agent_run_started": ("{title}: mulai dikerjakan {model}", "status"),
     "agent_run_finished": ("{title}: {model} {run_state}", "decision"),
+    "cost_check": ("{guard_by} memeriksa biaya: {summary}", "security"),
     "backup_created": ("Backup database berhasil", "backup"),
     "password_changed": ("Password akun diubah", "security"),
 }
@@ -195,6 +196,11 @@ def describe_activity(row):
         kind = "failed"
     if row["action"] == "agent_run_finished" and not d.get("ok"):
         kind = "failed"
+    if row["action"] == "cost_check":
+        d.setdefault("guard_by", "Zahra")
+        d.setdefault("summary", "aman" if d.get("ok") else "ada temuan")
+        if not d.get("ok"):
+            kind = "failed"
     try:
         text = template.format(**d)
     except (KeyError, IndexError):

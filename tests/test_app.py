@@ -2,6 +2,7 @@
 
 Jalankan:  .venv\\Scripts\\python -m unittest discover -s tests -v
 """
+import json
 import os
 import shutil
 import sqlite3
@@ -19,6 +20,7 @@ TMP = Path(tempfile.mkdtemp(prefix="office_test_"))
 DB = TMP / "test.db"
 shutil.copy(ROOT / "instance" / "office_v2.db", DB)
 os.environ["OFFICE_DB_PATH"] = str(DB)
+os.environ["OFFICE_SKIP_STARTUP_CHECK"] = "1"
 
 import migrate  # noqa: E402
 migrate.BACKUP_DIR = TMP / "backups"
@@ -63,6 +65,9 @@ class Base(unittest.TestCase):
         q = mock.patch.object(office.agent_runner, "call_claude", side_effect=AssertionError("CLI dipanggil"))
         self.call = q.start()
         self.addCleanup(q.stop)
+        r = mock.patch.object(office.agent_runner, "cli_auth_status", return_value=None)
+        r.start()
+        self.addCleanup(r.stop)
 
     def login_as(self, user_id):
         with self.c.session_transaction() as sess:
@@ -326,16 +331,18 @@ class ClaudeRunTests(Base):
             env = runner._env()
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("CLAUDE_CODE_USE_BEDROCK", env)
-        fake = mock.Mock(stdout='{"loggedIn": true, "authMethod": "apiKey", "apiProvider": "firstParty"}')
-        with mock.patch.object(runner, "cli_path", return_value="claude"), \
-                mock.patch.object(runner.subprocess, "run", return_value=fake):
-            ok, msg = REAL_AUTH_CHECK(force=True)
-            self.assertFalse(ok)
-            self.assertIn("bukan akun langganan", msg)
-            fake.stdout = '{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}'
-            self.assertFalse(REAL_AUTH_CHECK(force=True)[0])
-            fake.stdout = '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}'
-            self.assertTrue(REAL_AUTH_CHECK(force=True)[0])
+        cases = [
+            ({"loggedIn": True, "authMethod": "apiKey", "apiProvider": "firstParty"}, False),
+            ({"loggedIn": False, "authMethod": "none", "apiProvider": "firstParty"}, False),
+            ({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "bedrock"}, False),
+            ({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}, True),
+        ]
+        for info, expected in cases:
+            with mock.patch.object(runner, "cli_auth_status", return_value=info):
+                ok, msg = REAL_AUTH_CHECK(force=True)
+            self.assertEqual(ok, expected, info)
+            if info["authMethod"] == "apiKey":
+                self.assertIn("bukan akun langganan", msg)
 
 
 class RosterAndProfileTests(Base):
@@ -396,6 +403,55 @@ class RosterAndProfileTests(Base):
         self.assertIn("Tidak berwenang mengeksekusi transaksi", prompt)
         va = db().execute("SELECT id FROM agents WHERE name = 'Virtual Assistant'").fetchone()[0]
         self.assertEqual(self.c.post(f"/api/agents/{va}/chat", data={"message": "hai"}).status_code, 409)
+
+
+class CostGuardTests(Base):
+    def zahra(self):
+        return db().execute("SELECT id FROM agents WHERE name = 'Zahra'").fetchone()[0]
+
+    def test_owner_runs_check_and_sees_result(self):
+        self.login_as(AGENT_USER)
+        self.assertEqual(self.c.post("/cost-check").status_code, 403)
+        self.login_as(OWNER)
+        r = self.c.post("/cost-check", data={"next": "/office"})
+        self.assertEqual(r.headers["Location"], "/office")
+        row = db().execute("SELECT actor_id, details FROM audit_log WHERE action = 'cost_check' ORDER BY id DESC").fetchone()
+        details = json.loads(row["details"])
+        self.assertEqual((row["actor_id"], details["ok"], details["guard_by"]), (OWNER, True, "Zahra"))
+        html = self.c.get("/").get_data(as_text=True)
+        self.assertIn("Penjaga Biaya", html)
+        self.assertIn("Zahra memeriksa biaya", html)
+        a = self.c.get(f"/api/agents/{self.zahra()}").get_json()
+        self.assertTrue(a["is_guard"])
+        self.assertTrue(a["guard"]["ok"])
+        self.assertFalse(self.c.get(f"/api/agents/{AGENT}").get_json()["is_guard"])
+        # open redirect ditolak
+        self.assertEqual(self.c.post("/cost-check", data={"next": "//evil.example"}).headers["Location"], "/")
+
+    def test_failing_check_notifies_owner(self):
+        bad = {"ok": False, "at": "x", "checks": [{"name": "Paket terpasang", "ok": False, "detail": "Paket baru: openai"}]}
+        with mock.patch.object(office.cost_guard, "run_all", return_value=bad):
+            self.login_as(OWNER)
+            self.c.post("/cost-check")
+        note = db().execute("SELECT title FROM notifications WHERE user_id = ? ORDER BY id DESC", (OWNER,)).fetchone()
+        self.assertIn("Paket terpasang", note["title"])
+        self.assertIn("PERLU TINDAKAN", self.c.get("/").get_data(as_text=True))
+        office.record_cost_check(office.cost_guard.run_all(), None, "startup")  # pulihkan status aman
+
+    def test_zahra_chat_knows_guard(self):
+        self.login_as(OWNER)
+        self.c.post("/cost-check")
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (True, "Semua aman.")
+        self.c.post(f"/api/agents/{self.zahra()}/chat", data={"message": "Ada tagihan baru?"})
+        for _ in range(50):
+            if not self.c.get(f"/api/agents/{self.zahra()}/chat").get_json()["pending"]:
+                break
+            time.sleep(0.1)
+        prompt = self.call.call_args.args[0]
+        self.assertIn("Penjaga Biaya", prompt)
+        self.assertIn("Paket terpasang", prompt)
 
 
 class MiscTests(Base):

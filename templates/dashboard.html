@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, task_status, agent_status, avatar, activity_list, dept_dot, model_badge with context %}
+{% from "_macros.html" import icon, csrf, task_status, agent_status, avatar, activity_list, dept_dot, model_badge with context %}
 {% block title %}Beranda{% endblock %}
 {% block heading %}
   <h1>{{ greeting }}, {{ current_user.username }} 👋</h1>
@@ -45,6 +45,24 @@
       <h2>Aktivitas Terbaru</h2>
       {{ activity_list(activities) }}
     </div>
+    {% if is_owner %}
+    <div class="card guard-card {{ 'ok' if guard and guard.ok else 'bad' if guard else '' }}">
+      <div class="card-head">
+        <h2>Penjaga Biaya</h2>
+        {% if guard %}<span class="badge {{ 'st-done' if guard.ok else 'st-failed' }}"><i></i>{{ 'Aman' if guard.ok else 'Ada temuan' }}</span>{% endif %}
+      </div>
+      <p class="small muted">Diperiksa oleh {% if guard_by %}<a href="{{ url_for('agent_detail', agent_id=guard_by.id) }}" data-open-agent="{{ guard_by.id }}">{{ guard_by.name }}</a>{% else %}sistem{% endif %} (AI Manager): API berbayar, paket baru, dan login Claude. Lokal, tanpa kuota.</p>
+      {% if guard %}
+        <p class="small"><strong>{{ guard.summary }}</strong><br><span class="muted">{{ guard.when }}{{ ' · otomatis saat aplikasi start' if guard.trigger == 'startup' }}</span></p>
+        <ul class="guard-list">
+          {% for c in guard.checks %}<li class="{{ 'ok' if c.ok else 'bad' }}" title="{{ c.detail }}">{{ '✓' if c.ok else '✗' }} {{ c.name }}{% if not c.ok %}: {{ c.detail }}{% endif %}</li>{% endfor %}
+        </ul>
+      {% else %}<p class="empty">Belum ada pemeriksaan.</p>{% endif %}
+      <form method="post" action="{{ url_for('cost_check') }}">{{ csrf() }}<input type="hidden" name="next" value="/">
+        <button class="btn ghost sm" type="submit">{{ icon('shield') }}Minta {{ guard_by.name if guard_by else 'sistem' }} memeriksa sekarang</button></form>
+    </div>
+    {% endif %}
+
     <div class="card">
       <h2>Agen Aktif per Departemen</h2>
       {% if dept_rank %}

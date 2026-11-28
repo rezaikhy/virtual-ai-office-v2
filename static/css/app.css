@@ -243,7 +243,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 .kpi-ic { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; flex: none; box-shadow: 0 6px 14px color-mix(in srgb, var(--c) 35%, transparent); }
 .kpi-ic .ic { width: 22px; height: 22px; }
 .kpi .go { color: var(--faint); }
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.dash-grid .map-card { position: sticky; top: 12px; }
 .side-col { display: flex; flex-direction: column; gap: 18px; }
 .dash-bottom { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; }
 .map-card { padding: 14px; overflow: hidden; background: linear-gradient(180deg, var(--card), var(--card-2)); }
@@ -366,6 +367,13 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 .agent-fig .name-tag { font: 700 9.5px var(--font); fill: #1d2742; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .agent-fig:hover .body, .agent-fig:focus-visible .body { filter: drop-shadow(0 0 3px #2f6bf0); }
 .agent-fig:focus-visible .name-tag { fill: #2f6bf0; }
+
+/* penjaga biaya (Zahra) */
+.guard-card.ok { border-left: 4px solid var(--ok); }
+.guard-card.bad { border-left: 4px solid var(--bad); }
+.guard-list { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.guard-list .ok { color: #17924b; }
+.guard-list .bad { color: #d93a3f; font-weight: 600; }
 
 /* popup profil agen */
 .drawer.modal { justify-content: center; align-items: center; padding: 16px; }

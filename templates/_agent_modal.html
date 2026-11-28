@@ -61,6 +61,16 @@
     </section>
     {% endif %}
 
+    <section class="a-panel guard-card" data-a-guard hidden>
+      <h3>Tugas tetap: Penjaga Biaya</h3>
+      <p class="small"><strong data-guard-summary></strong> <span class="muted" data-guard-when></span></p>
+      <ul class="guard-list" data-guard-list></ul>
+      {% if is_owner %}
+      <form method="post" action="{{ url_for('cost_check') }}">{{ csrf() }}<input type="hidden" name="next" value="{{ request.path }}">
+        <button class="btn ghost sm" type="submit">{{ icon('shield') }}Periksa sekarang</button></form>
+      {% endif %}
+    </section>
+
     <h3>Pekerjaan aktif</h3>
     <div data-a-tasks></div>
     <h3>Riwayat aktivitas</h3>

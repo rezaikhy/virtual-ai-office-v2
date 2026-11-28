@@ -1,5 +1,7 @@
+import json
 import os
 import sqlite3
+import threading
 from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
@@ -15,6 +17,7 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import agent_runner
+import cost_guard
 import services as s
 from migrate import BACKUP_DIR, backup_database
 
@@ -347,6 +350,8 @@ def index():
             order = {"working": 0, "waiting": 1, "idle": 2, "offline": 3}
             focus = min(agents, key=lambda a: order[a["status"]], default=None)
         focus_detail = agent_summary(con, focus) if focus else None
+        guard = last_cost_check(con) if g.is_owner else None
+        guard_by = guard_agent(con) if g.is_owner else None
 
     dept_rank = {}
     for a in agents:
@@ -358,7 +363,7 @@ def index():
     return render_template(
         "dashboard.html", kpi=kpi, queue=queue, activities=activities,
         dept_rank=dept_rank, focus=focus, focus_detail=focus_detail,
-        greeting=s.greeting(now.hour),
+        greeting=s.greeting(now.hour), guard=guard, guard_by=guard_by,
     )
 
 
@@ -638,6 +643,9 @@ def api_agent(agent_id):
             ).fetchall()
             history = recent_activity(con, 8, AGENT_HISTORY_WHERE, (str(agent_id), agent_id))
         summary = agent_summary(con, a)
+        guard_row = guard_agent(con)
+        is_guard = guard_row is not None and guard_row["id"] == agent_id
+        guard = last_cost_check(con) if is_guard and g.is_owner else None
     return jsonify({
         "id": a["id"], "name": a["name"], "title": a["title"], "description": a["description"],
         "initials": a["initials"], "status": a["status"], "status_label": s.AGENT_STATUS_LABELS[a["status"]],
@@ -657,6 +665,9 @@ def api_agent(agent_id):
             "stage": STAGE_INDEX.get(t["status"], -1), "url": url_for("task_detail", task_id=t["id"]),
         } for t in tasks],
         "history": [{"text": h["text"], "when": h["when"], "kind": h["kind"]} for h in history],
+        "is_guard": is_guard,
+        "guard": {"ok": guard["ok"], "summary": guard["summary"], "when": guard["when"],
+                  "checks": guard["checks"]} if guard else None,
     })
 
 
@@ -720,8 +731,17 @@ def api_agent_chat_send(agent_id):
         " AND status IN ('queued', 'in_progress', 'waiting_approval') ORDER BY id DESC LIMIT 10",
         (agent_id,),
     ).fetchall()
+    extra = []
+    guard_row = guard_agent(con)
+    if guard_row is not None and guard_row["id"] == agent_id:
+        report = last_cost_check(con)
+        extra.append("Anda juga bertugas sebagai Penjaga Biaya: memastikan tidak ada API berbayar, "
+                     "paket baru, atau tagihan tambahan tanpa persetujuan Owner.")
+        if report:
+            extra.append(f"Hasil pemeriksaan biaya terakhir ({report['when']}): {report['summary']}.")
+            extra += [f"- {c['name']}: {'aman' if c['ok'] else 'MASALAH'} — {c['detail']}" for c in report["checks"]]
     agent_runner.start_chat(DATABASE_PATH, reply_id,
-                            agent_runner.chat_prompt(agent, agent["dept_name"], history, tasks))
+                            agent_runner.chat_prompt(agent, agent["dept_name"], history, tasks, extra))
     return jsonify({"ok": True})
 
 
@@ -1468,6 +1488,74 @@ def settings_backup():
         s.audit(con, g.user["id"], "backup_created", "system", "database", {"file": path.name})
     flash(f"Backup dibuat: {path.name}", "success")
     return redirect(url_for("settings"))
+
+
+# ---------------------------------------------------------------- penjaga biaya (tugas tetap Zahra)
+def guard_agent(con):
+    """Agen manajer yang bertugas menjaga biaya: Zahra, atau agen pertama di ruang Manager."""
+    return con.execute(
+        "SELECT a.id, a.name FROM agents a JOIN departments d ON d.id = a.department_id"
+        " WHERE d.slug = 'manager' AND a.is_active = 1 ORDER BY a.name != 'Zahra', a.id LIMIT 1"
+    ).fetchone()
+
+
+def record_cost_check(report, actor_id=None, trigger="manual"):
+    failed = [c["name"] for c in report["checks"] if not c["ok"]]
+    con = s.connect(DATABASE_PATH)
+    try:
+        with con:
+            guard = guard_agent(con)
+            name = guard["name"] if guard else "Sistem"
+            summary = "aman, tidak ada API berbayar atau tagihan baru" if report["ok"] \
+                else "PERLU TINDAKAN — " + ", ".join(failed)
+            s.audit(con, actor_id, "cost_check", "system", "cost_guard", {
+                "ok": report["ok"], "summary": summary, "guard_by": name, "trigger": trigger,
+                "at": report["at"], "checks": report["checks"],
+            })
+            if not report["ok"]:
+                s.notify(con, s.owner_ids(con), "activity",
+                         f"{name}: pemeriksaan biaya menemukan masalah ({', '.join(failed)})", "/")
+    finally:
+        con.close()
+
+
+def last_cost_check(con):
+    row = con.execute(
+        "SELECT details, created_at FROM audit_log WHERE action = 'cost_check' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        data = json.loads(row["details"])
+    except ValueError:
+        return None
+    data["when"] = s.fmt_dt(row["created_at"])
+    return data
+
+
+@app.post("/cost-check")
+@owner_required
+def cost_check():
+    report = cost_guard.run_all()
+    record_cost_check(report, g.user["id"])
+    flash("Pemeriksaan biaya selesai: " + ("aman." if report["ok"] else "ADA TEMUAN, lihat detail."),
+          "success" if report["ok"] else "error")
+    target = request.form.get("next", "/")
+    return redirect(target if target.startswith("/") and not target.startswith("//") else "/")
+
+
+def startup_cost_check():
+    """Zahra memeriksa biaya setiap kali aplikasi dijalankan (mis. setelah update)."""
+    def work():
+        try:
+            record_cost_check(cost_guard.run_all(), None, "startup")
+        except Exception:  # pemeriksaan tidak boleh menghentikan aplikasi
+            app.logger.exception("Pemeriksaan biaya saat start gagal.")
+    threading.Thread(target=work, daemon=True, name="startup-cost-check").start()
+
+
+if not os.getenv("OFFICE_SKIP_STARTUP_CHECK"):
+    startup_cost_check()
 
 
 @app.get("/favicon.ico")
