@@ -371,6 +371,39 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 .agent-fig:hover .body, .agent-fig:focus-visible .body { filter: drop-shadow(0 0 3px #2f6bf0); }
 .agent-fig:focus-visible .name-tag { fill: #2f6bf0; }
 
+/* cari agen di Kantor Virtual */
+.office-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; align-items: start; }
+.office-filter { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 40px); }
+.office-filter h2 { margin: 0; }
+.filter-meta { display: flex; justify-content: space-between; align-items: center; }
+.link-btn { border: 0; background: none; color: var(--primary); font: 600 12.5px var(--font); cursor: pointer; padding: 0; }
+.agent-pick { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 120px; }
+.agent-pick .pick { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.agent-pick .pick:hover { background: var(--card-2); }
+.agent-pick .pick.on { background: var(--primary-soft); border-color: var(--primary); }
+.agent-pick .pick.off { opacity: .55; }
+.agent-pick .pick span { display: flex; flex-direction: column; min-width: 0; }
+.agent-pick .pick small { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-pick .dot { background: var(--c); }
+.filter-focus { display: grid; gap: 4px; border-top: 1px solid var(--border); padding-top: 10px; }
+.filter-focus[hidden] { display: none; }
+.office-filter .search { flex: none; }
+/* sorot hasil filter, redupkan sisanya */
+.office-map svg.filtering .agent-fig { opacity: .14; transition: opacity .25s; }
+.office-map svg.filtering .agent-fig.match { opacity: 1; }
+.office-map svg.filtering .walker:not(.match) .bubble { opacity: .15; }
+.office-map svg.filtering .room:not(.match) .floor { opacity: .5; }
+.office-map svg.filtering .room.match .floor { stroke: #1d4ed8; stroke-width: 3; }
+.office-map svg .agent-fig.match .name-tag { font-size: 11px; fill: #1d4ed8; }
+.office-map svg .agent-fig.focus .body { filter: drop-shadow(0 0 3px #fbbf24) drop-shadow(0 0 7px #f59e0b); }
+.office-map svg .agent-fig.focus ellipse { fill: rgba(245, 158, 11, .55); animation: ring 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes ring { 50% { transform: scale(1.7); opacity: .4; } }
+@media (max-width: 1100px) {
+  .office-layout { grid-template-columns: minmax(0, 1fr); }
+  .office-filter { position: static; max-height: none; }
+  .agent-pick { max-height: 260px; }
+}
+
 /* penjaga biaya (Zahra) */
 .guard-card.ok { border-left: 4px solid var(--ok); }
 .guard-card.bad { border-left: 4px solid var(--bad); }

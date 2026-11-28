@@ -54,7 +54,8 @@
   // Avatar agen: label nama di atas kepala, bisa diklik untuk membuka profil.
   function figure(g, x, y, z, shirt, agent) {
     const [sx, sy] = P(x, y, z);
-    const f = el("g", { class: "agent-fig " + agent.status, tabindex: "0", role: "button", "data-agent-id": agent.id }, g);
+    const f = el("g", { class: "agent-fig " + agent.status, tabindex: "0", role: "button",
+      "data-agent-id": agent.id, "data-home": agent.home || "" }, g);
     f.setAttribute("aria-label", `${agent.name}, ${agent.title || "agen"}: ${agent.status_label}. Buka profil.`);
     el("title", {}, f).textContent = `${agent.name} — ${agent.status_label}`;
     el("ellipse", { cx: sx, cy: sy + 1, rx: 9, ry: 3.6, fill: "rgba(20,35,70,.18)" }, f);
@@ -398,6 +399,110 @@
     } else {
       startChatter(svg, lounge);
     }
+    applyFilter();
+  }
+
+  // ---------- cari agen: filter divisi & nama, sorot di peta ----------
+  const filter = { dept: "", agent: null, text: "" };
+  let filterAgents = [];
+
+  function applyFilter() {
+    const svg = document.querySelector("[data-office-map] svg");
+    if (!svg) return;
+    const active = !!(filter.dept || filter.agent);
+    svg.classList.toggle("filtering", active);
+    const focusAgent = filter.agent && filterAgents.find((a) => a.id === filter.agent);
+    svg.querySelectorAll(".agent-fig").forEach((f) => {
+      const id = Number(f.dataset.agentId);
+      const match = filter.agent ? id === filter.agent : f.dataset.home === filter.dept;
+      f.classList.toggle("match", active && match);
+      f.classList.toggle("focus", !!filter.agent && match);
+      const walker = f.closest(".walker");
+      if (walker) walker.classList.toggle("match", active && match);
+    });
+    const roomSlug = focusAgent ? focusAgent.home : filter.dept;
+    svg.querySelectorAll(".room").forEach((r) => r.classList.toggle("match", active && r.dataset.slug === roomSlug));
+  }
+
+  function setupFilter(panel) {
+    const dept = panel.querySelector("[data-f-dept]");
+    const name = panel.querySelector("[data-f-name]");
+    const list = panel.querySelector("[data-f-list]");
+    const count = panel.querySelector("[data-f-count]");
+    const reset = panel.querySelector("[data-f-reset]");
+    const focus = panel.querySelector("[data-f-focus]");
+
+    function renderList() {
+      const q = filter.text.toLowerCase();
+      const shown = filterAgents.filter((a) => (!filter.dept || a.home === filter.dept) &&
+        (!q || a.name.toLowerCase().includes(q) || (a.title || "").toLowerCase().includes(q)));
+      list.replaceChildren();
+      shown.forEach((a) => {
+        const li = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pick" + (a.id === filter.agent ? " on" : "") + (a.is_active ? "" : " off");
+        btn.setAttribute("role", "option");
+        btn.setAttribute("aria-selected", String(a.id === filter.agent));
+        const dot = document.createElement("i");
+        dot.className = "dot ag-" + a.status;
+        const txt = document.createElement("span");
+        const strong = document.createElement("strong");
+        strong.textContent = a.name;
+        const small = document.createElement("small");
+        small.textContent = `${a.title || "Agen"} · ${a.deptName} · ${a.status_label}`;
+        txt.append(strong, small);
+        btn.append(dot, txt);
+        btn.addEventListener("click", () => {
+          filter.agent = filter.agent === a.id ? null : a.id;
+          update();
+        });
+        li.append(btn);
+        list.append(li);
+      });
+      if (!shown.length) {
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "Tidak ada agen yang cocok.";
+        list.append(li);
+      }
+      count.textContent = `${shown.length} agen`;
+    }
+
+    function update() {
+      // agen terpilih yang tidak lagi masuk filter divisi dilepas
+      const sel = filterAgents.find((a) => a.id === filter.agent);
+      if (sel && filter.dept && sel.home !== filter.dept) filter.agent = null;
+      reset.hidden = !(filter.dept || filter.agent || filter.text);
+      const chosen = filterAgents.find((a) => a.id === filter.agent);
+      focus.hidden = !chosen;
+      if (chosen) panel.querySelector("[data-f-focus-name]").textContent = `${chosen.name} — ${chosen.deptName}`;
+      renderList();
+      applyFilter();
+    }
+
+    dept.addEventListener("change", () => { filter.dept = dept.value; update(); });
+    name.addEventListener("input", () => { filter.text = name.value.trim(); update(); });
+    reset.addEventListener("click", () => {
+      Object.assign(filter, { dept: "", agent: null, text: "" });
+      dept.value = "";
+      name.value = "";
+      update();
+    });
+    panel.querySelector("[data-f-profile]").addEventListener("click", (e) => {
+      if (filter.agent && window.openAgentProfile) window.openAgentProfile(filter.agent, e.currentTarget);
+    });
+    return function setData(data) {
+      const seen = new Set();
+      filterAgents = [];
+      data.rooms.filter((r) => r.kind === "department").forEach((r) => r.agents.forEach((a) => {
+        if (seen.has(a.id)) return;
+        seen.add(a.id);
+        filterAgents.push(Object.assign({}, a, { deptName: r.name }));
+      }));
+      filterAgents.sort((a, b) => a.name.localeCompare(b.name));
+      update();
+    };
   }
 
   // ---------- drawer detail ruangan ----------
@@ -479,6 +584,8 @@
     const drawer = document.getElementById(host.dataset.drawer);
     const open = drawer ? setupDrawer(drawer) : null;
     const stamp = document.querySelector("[data-map-updated]");
+    const panel = document.getElementById("office-filter");
+    const setFilterData = panel ? setupFilter(panel) : null;
     host.innerHTML = '<div class="loading">Memuat peta kantor…</div>';
     async function load() {
       try {
@@ -486,6 +593,7 @@
         if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(res.status);
         const data = await res.json();
+        if (setFilterData) setFilterData(data);
         render(host, data, (room, node) => open && open(room, node, data.pending_approvals));
         if (stamp) stamp.textContent = data.generated_at;
       } catch (err) {

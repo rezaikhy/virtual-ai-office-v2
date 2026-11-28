@@ -3,6 +3,26 @@
 {% block title %}Kantor Virtual{% endblock %}
 {% block heading %}<h1>Kantor Virtual</h1><p>Pilih ruangan untuk melihat agen, tugas, dan aktivitasnya.</p>{% endblock %}
 {% block content %}
+<div class="office-layout">
+<aside class="card office-filter" id="office-filter" aria-label="Cari agen">
+  <h2>Cari Agen</h2>
+  <label>Divisi
+    <select data-f-dept>
+      <option value="">Semua divisi</option>
+      {% for d in depts if d.kind == 'department' %}<option value="{{ d.slug }}">{{ d.name }}</option>{% endfor %}
+    </select></label>
+  <label class="search">{{ icon('search') }}<span class="sr-only">Nama agen</span>
+    <input type="search" data-f-name placeholder="Cari nama atau jabatan…" maxlength="60" autocomplete="off"></label>
+  <div class="filter-meta"><small class="muted" data-f-count></small>
+    <button type="button" class="link-btn" data-f-reset hidden>Reset</button></div>
+  <ul class="agent-pick" data-f-list role="listbox" aria-label="Daftar agen"></ul>
+  <div class="filter-focus" data-f-focus hidden>
+    <small class="muted">Agen dipilih</small>
+    <strong data-f-focus-name></strong>
+    <button type="button" class="btn sm" data-f-profile>Lihat profil</button>
+  </div>
+</aside>
+
 <div class="card map-card big">
   <div class="map-head">
     <div class="legend">
@@ -13,6 +33,7 @@
     <small class="muted">Diperbarui <span data-map-updated>-</span></small>
   </div>
   <div class="office-map" data-office-map data-drawer="room-drawer" aria-label="Peta kantor isometrik. Pilih ruangan untuk melihat detail."></div>
+</div>
 </div>
 
 <h2 class="section-title">Semua Ruangan</h2>
