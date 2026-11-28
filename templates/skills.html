@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, agent_status with context %}
+{% block title %}Skill Divisi{% endblock %}
+{% block heading %}<h1>Skill Divisi</h1><p><a href="{{ url_for('agents_page') }}">Agen &amp; Departemen</a> / Skill yang dipakai agen per divisi</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <p class="small muted">Skill adalah instruksi kerja (file <code>agent_skills/&lt;divisi&gt;/*.md</code>) yang otomatis dipakai semua agen
+    di divisi itu saat mengerjakan tugas dan chat. Tanpa API berbayar; hanya menambah sedikit pemakaian kuota Claude Pro.</p>
+</div>
+{% for r in rows %}
+<section class="card skill-dept">
+  <div class="card-head">
+    <h2><a href="{{ url_for('department_detail', dept_id=r.dept.id) }}"><span class="room-chip c-{{ r.dept.color }}">{{ r.dept.name }}</span></a></h2>
+    <small class="muted">{{ r.skills|length }} skill · {{ r.agents|length }} agen</small>
+  </div>
+  {% if r.skills %}
+    {% for sk in r.skills %}
+    <details class="skill-detail">
+      <summary><span class="skill">{{ sk.name }}</span> {{ sk.description }}</summary>
+      <div class="run-output pre">{{ sk.body }}</div>
+    </details>
+    {% endfor %}
+    <p class="small"><strong>Dipakai oleh:</strong></p>
+    <ul class="skill-agents">
+      {% for a in r.agents %}<li class="{{ 'off' if not a.is_active }}"><a href="{{ url_for('agent_detail', agent_id=a.id) }}">{{ avatar(a.name, r.dept.color) }}<span><strong>{{ a.name }}</strong><small>{{ a.title }}</small></span></a></li>{% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Belum ada skill untuk divisi ini.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

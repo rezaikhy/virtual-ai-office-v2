@@ -856,7 +856,23 @@ def department_detail(dept_id):
             (str(dept_id), dept_id, *params),
         )
     return render_template("department_detail.html", dept=dept, agents=agents, tasks=tasks,
-                           counts=counts, history=history)
+                           counts=counts, history=history, skills=agent_runner.load_skills(dept["slug"]))
+
+
+@app.get("/skills")
+def skills_page():
+    """Skill per divisi: detail skill dan agen yang memakainya."""
+    with get_db() as con:
+        depts = con.execute("SELECT * FROM departments WHERE kind = 'department' ORDER BY id").fetchall()
+        agents = agents_with_status(con)
+    rows = []
+    for d in depts:
+        rows.append({
+            "dept": d,
+            "skills": agent_runner.load_skills(d["slug"]),
+            "agents": [a for a in agents if a["department_id"] == d["id"]],
+        })
+    return render_template("skills.html", rows=rows)
 
 
 # ---------------------------------------------------------------- tasks

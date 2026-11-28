@@ -24,6 +24,9 @@
   </div>
   {% endif %}
 </div>
+{% if skills %}<div class="card"><div class="card-head"><h2>Skill Divisi</h2><a class="link small" href="{{ url_for('skills_page') }}">Semua skill</a></div>
+  <div class="skill-row">{% for sk in skills %}<span class="skill" title="{{ sk.description }}">{{ sk.name }}</span>{% endfor %}</div>
+  <p class="small muted">Dipakai semua agen divisi ini saat mengerjakan tugas dan chat.</p></div>{% endif %}
 {% if dept.slug == 'meeting' %}<div class="notice info">Ruang Meeting menampilkan tugas yang sedang dibahas, yaitu tugas yang menunggu keputusan Owner. <a href="{{ url_for('approvals') }}">Buka Persetujuan</a>.</div>{% endif %}
 {% if dept.slug == 'lounge' %}<div class="notice info">Lounge menampung agen yang sedang siaga (tidak memiliki tugas berjalan). Lihat di <a href="{{ url_for('office') }}">peta kantor</a>.</div>{% endif %}
 

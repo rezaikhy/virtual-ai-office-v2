@@ -6,7 +6,10 @@
 <div class="card">
   <div class="card-head">
     <h2>Departemen &amp; Ruangan</h2>
-    {% if is_owner %}<a class="btn sm" href="{{ url_for('department_new') }}">{{ icon('plus') }}Departemen</a>{% endif %}
+    <span class="actions tight">
+      <a class="btn ghost sm" href="{{ url_for('skills_page') }}">{{ icon('activity') }}Skill Divisi</a>
+      {% if is_owner %}<a class="btn sm" href="{{ url_for('department_new') }}">{{ icon('plus') }}Departemen</a>{% endif %}
+    </span>
   </div>
   <div class="room-grid">
     {% for d in depts %}

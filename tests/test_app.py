@@ -586,6 +586,12 @@ class SkillTests(Base):
         self.assertEqual([s["name"] for s in self.c.get(f"/api/agents/{reno}").get_json()["skills"]], ["Ponytail"])
         self.assertEqual(self.c.get(f"/api/agents/{AGENT}").get_json()["skills"], [])
         self.assertIn("Ponytail", self.c.get(f"/agents/{reno}").get_data(as_text=True))
+        soft = db().execute("SELECT id FROM departments WHERE slug = 'software'").fetchone()[0]
+        self.assertIn("Ponytail", self.c.get(f"/departments/{soft}").get_data(as_text=True))
+        self.login_as(AGENT_USER)   # semua akun boleh melihat daftar skill
+        page = self.c.get("/skills").get_data(as_text=True)
+        self.assertIn("Ponytail", page)
+        self.assertIn("Reno", page)
 
 
 class RemoteModeTests(unittest.TestCase):

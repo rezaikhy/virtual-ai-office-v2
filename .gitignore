@@ -17,3 +17,4 @@ backups/
 *.pre-auth
 virtual-ai-office-v2-source.zip
 instance/agent_workspace/
+_review/
