@@ -387,7 +387,7 @@ def api_office():
         scope, params = task_scope_sql()
         tasks = con.execute(
             f"""
-            SELECT t.id, t.title, t.status, t.department_id, t.progress, a.name AS agent_name
+            SELECT t.id, t.title, t.status, t.department_id, t.progress, t.difficulty, a.name AS agent_name
             FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id
             WHERE t.status IN ('queued', 'in_progress', 'waiting_approval') AND {scope}
             ORDER BY t.id DESC
@@ -417,11 +417,13 @@ def api_office():
                 "id": a["id"], "name": a["name"], "title": a["title"], "initials": a["initials"],
                 "status": a["status"], "status_label": s.AGENT_STATUS_LABELS[a["status"]],
                 "home": a["dept_slug"], "url": url_for("agent_detail", agent_id=a["id"]),
+                "model": s.DIFFICULTY[a["cur_difficulty"]]["model"] if a["cur_difficulty"] else None,
             } for a in members],
             "tasks": [{
                 "id": t["id"], "title": t["title"], "status": t["status"],
                 "status_label": s.STATUS_LABELS[t["status"]], "agent": t["agent_name"],
                 "progress": t["progress"], "url": url_for("task_detail", task_id=t["id"]),
+                "model": s.DIFFICULTY[t["difficulty"]]["model"],
             } for t in room_tasks[:6]],
             "task_count": len(room_tasks),
         })
@@ -777,10 +779,13 @@ def task_form_data(con):
         "department_id": form_int("department_id"),
         "agent_id": form_int("agent_id"),
         "priority": request.form.get("priority", "medium"),
+        "difficulty": request.form.get("difficulty", "medium"),
         "deadline": request.form.get("deadline", "").strip() or None,
     }
     if data["priority"] not in s.PRIORITY_LABELS:
         raise ValueError("Prioritas tidak valid.")
+    if data["difficulty"] not in s.DIFFICULTY:
+        raise ValueError("Tingkat kesulitan tidak valid.")
     if not con.execute("SELECT 1 FROM departments WHERE id = ? AND kind = 'department'",
                        (data["department_id"],)).fetchone():
         raise ValueError("Pilih departemen yang valid.")
@@ -830,13 +835,15 @@ def task_new():
                 data = task_form_data(con)
                 with con:
                     cur = con.execute(
-                        "INSERT INTO tasks (title, description, department_id, agent_id, priority, deadline, created_by)"
-                        " VALUES (:title, :description, :department_id, :agent_id, :priority, :deadline, :uid)",
+                        "INSERT INTO tasks (title, description, department_id, agent_id, priority, difficulty, deadline, created_by)"
+                        " VALUES (:title, :description, :department_id, :agent_id, :priority, :difficulty, :deadline, :uid)",
                         {**data, "uid": g.user["id"]})
                     tid = cur.lastrowid
                     s.audit(con, g.user["id"], "task_created", "task", tid,
                             {"title": data["title"], "department_id": data["department_id"],
-                             "agent_id": data["agent_id"], "priority": data["priority"]})
+                             "agent_id": data["agent_id"], "priority": data["priority"],
+                             "difficulty": data["difficulty"],
+                             "model": s.DIFFICULTY[data["difficulty"]]["model"]})
                     s.notify(con, [agent_user_id(con, data["agent_id"])], "task",
                              f"Tugas baru untuk Anda: {data['title']}",
                              url_for("task_detail", task_id=tid), skip=g.user["id"])
@@ -865,6 +872,7 @@ def task_edit(task_id):
                     con.execute(
                         "UPDATE tasks SET title = :title, description = :description,"
                         " department_id = :department_id, agent_id = :agent_id, priority = :priority,"
+                        " difficulty = :difficulty,"
                         " deadline = :deadline, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
                         {**data, "id": task_id})
                     changed = {k: [task[k], v] for k, v in data.items() if task[k] != v}

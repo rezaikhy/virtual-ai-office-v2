@@ -16,11 +16,13 @@
   };
   // Posisi ruangan [x, y, lebar, dalam] dalam sel; ruangan baru ditaruh otomatis di baris bawah.
   const LAYOUT = {
-    content: [0, 0, 1, 1], research: [1, 0, 1, 1], finance: [2, 0, 2, 1],
+    content: [0, 0, 1, 1], research: [1, 0, 1, 1], finance: [2, 0, 1, 1], manager: [3, 0, 1, 1],
     data: [0, 1, 1, 1], meeting: [1, 1, 2, 1], opportunity: [3, 1, 1, 1],
-    software: [0, 2, 1, 1], freelance: [1, 2, 1, 1], lounge: [2, 2, 1, 1], manager: [3, 2, 1, 1],
+    software: [0, 2, 1, 1], freelance: [1, 2, 1, 1], lounge: [2, 2, 2, 1],  // Lounge lebar & paling depan
   };
   const SHIRT = { working: null, waiting: "#f29b1d", idle: "#7c8aa5" };
+  const PALETTE_SHIRT = ["#3b82f6", "#e64596", "#22a55b", "#8b5cf6", "#f97316", "#06a5c4", "#4f5bd5", "#e9a23b"];
+  let lounge = [];   // posisi kepala agen di Lounge, untuk gelembung obrolan
 
   const P = (x, y, z) => [(x - y) * U * 0.866, (x + y) * U * 0.5 - (z || 0) * U];
   const pts = (list) => list.map((p) => P(p[0], p[1], p[2]).map((n) => n.toFixed(1)).join(",")).join(" ");
@@ -56,6 +58,38 @@
     el("rect", { x: sx - 7.5, y: sy - 22, width: 15, height: 21, rx: 6.5, fill: shirt }, body);
     el("circle", { cx: sx, cy: sy - 28.5, r: 6.8, fill: "#f6cfae" }, body);
     el("path", { d: `M${sx - 7} ${sy - 29.5} a7 7 0 0 1 14 0 q-7 -3.2 -14 0z`, fill: "#3a2b26" }, body);
+    return { g: f, x: sx, y: sy - 37 };
+  }
+
+  // Obrolan santai agen di Lounge: teks tetap di sisi klien, tanpa memanggil AI.
+  const CHATTER = [
+    "Kopi dulu ☕", "Siap kalau ada tugas!", "Giliranmu main 🎮", "Skor 3–2 nih",
+    "Tadi laporannya beres?", "Istirahat sebentar 😄", "Ada ide konten baru", "Yuk tanding lagi",
+    "Menunggu arahan Owner", "Data minggu ini rapi", "Siapa mau teh?", "Nice shot! 🏓",
+  ];
+  let chatTimer = null;
+  function startChatter(svg, people) {
+    clearInterval(chatTimer);
+    if (!people.length) return;
+    const layer = el("g", { class: "chatter", "aria-hidden": "true" }, svg);
+    const say = () => {
+      layer.replaceChildren();
+      const picks = people.length > 1 ? 2 : 1;
+      const used = new Set();
+      for (let i = 0; i < picks; i++) {
+        let p;
+        do { p = people[Math.floor(Math.random() * people.length)]; } while (used.has(p) && used.size < people.length);
+        used.add(p);
+        const text = CHATTER[Math.floor(Math.random() * CHATTER.length)];
+        const w = text.length * 6.4 + 18;
+        const b = el("g", { class: "bubble" }, layer);
+        el("rect", { x: p.x - w / 2, y: p.y - 24, width: w, height: 21, rx: 10, fill: "#ffffff", stroke: "#d9dfeb" }, b);
+        el("path", { d: `M${p.x - 4} ${p.y - 3.5} l4 6 l4 -6z`, fill: "#ffffff", stroke: "#d9dfeb" }, b);
+        el("text", { x: p.x, y: p.y - 9.5, "text-anchor": "middle" }, b).textContent = text;
+      }
+    };
+    say();
+    chatTimer = setInterval(say, 3200);
   }
 
   function plant(g, x, y, z) {
@@ -85,7 +119,7 @@
     el("circle", { cx: cx - w / 2 + 13, cy: cy - 1, r: 5, fill: "#fff", opacity: 0.9 }, lab);
     el("text", { x: cx - w / 2 + 23, y: cy + 3.6 }, lab).textContent = room.name;
     if (room.kind === "facility" && room.agents.length === 0) return;
-    const txt = room.active_count + (room.slug === "lounge" ? " Siaga" : room.slug === "meeting" ? " Rapat" : " Aktif");
+    const txt = room.active_count + (room.slug === "lounge" ? " Santai" : room.slug === "meeting" ? " Rapat" : " Aktif");
     const cw = txt.length * 6.6 + 24;
     const c = el("g", { class: "count" }, g);
     el("rect", { x: cx - cw / 2, y: cy + 15, width: cw, height: 20, rx: 10 }, c);
@@ -119,13 +153,22 @@
       });
       plant(inner, x0 + 0.6, y0 + 0.6, 0);
     } else if (room.slug === "lounge") {
-      box(inner, x0 + 1, y0 + 1.2, 0, 4.5, 1.6, 1.1, "#c9b79c");
-      box(inner, x0 + 1, y0 + 1.2, 1.1, 4.5, 0.5, 0.9, "#b9a586");
-      box(inner, x0 + 3.5, y0 + 4.5, 0, 2.2, 2.2, 0.7, "#f2ede6");
-      plant(inner, x0 + W - 1.6, y0 + 0.6, 0);
-      plant(inner, x0 + 0.6, y0 + D - 1.6, 0);
-      room.agents.slice(0, 6).forEach((a, i) => {
-        figure(inner, x0 + 2 + (i % 3) * 2.4, y0 + 4 + Math.floor(i / 3) * 2.6 + (i % 2), 0, SHIRT.idle, "idle", a.name + " — " + a.status_label);
+      // sofa di dinding belakang, meja game di tengah, agen berkumpul mengelilinginya
+      box(inner, x0 + 0.6, y0 + 0.6, 0, 5.5, 1.5, 1.0, "#c9b79c");               // sofa
+      box(inner, x0 + 0.6, y0 + 0.6, 1.0, 5.5, 0.45, 0.9, "#b9a586");
+      box(inner, x0 + 2.0, y0 + 4.2, 0, 3.4, 2.0, 1.0, "#2f8f5b");               // meja ping-pong
+      el("polygon", { points: pts([[x0 + 3.7, y0 + 4.2, 1.0], [x0 + 3.7, y0 + 6.2, 1.0], [x0 + 3.7, y0 + 6.2, 1.4], [x0 + 3.7, y0 + 4.2, 1.4]]), fill: "#ffffff", opacity: 0.85 }, inner);
+      box(inner, x0 + 11, y0 + 3.6, 0, 3.0, 3.0, 0.8, "#f2ede6");                // meja kopi/papan game
+      box(inner, x0 + 11.8, y0 + 4.4, 0.8, 1.4, 1.4, 0.15, "#3a2b26");
+      box(inner, x0 + W - 2.2, y0 + 0.6, 0, 1.5, 0.9, 2.2, "#4b5568");          // mesin arcade
+      el("polygon", { points: pts([[x0 + W - 2.0, y0 + 1.5, 1.2], [x0 + W - 1.0, y0 + 1.5, 1.2], [x0 + W - 1.0, y0 + 1.5, 1.9], [x0 + W - 2.0, y0 + 1.5, 1.9]]), fill: "#8fd3ff", class: "screen-glow" }, inner);
+      plant(inner, x0 + 0.2, y0 + D - 1.2, 0);
+      plant(inner, x0 + 8.2, y0 + 0.4, 0);
+      // dua kelompok: main ping-pong dan ngobrol di meja kopi
+      const spots = [[1.2, 5.2], [6.2, 5.2], [3.7, 7.6], [10.2, 3.0], [14.8, 4.4], [12.4, 7.6], [10.2, 6.6], [15.2, 7.0]];
+      room.agents.slice(0, spots.length).forEach((a, i) => {
+        const [dx, dy] = spots[i];
+        lounge.push(figure(inner, x0 + dx, y0 + dy, 0, PALETTE_SHIRT[i % PALETTE_SHIRT.length], "idle", a.name + " — " + a.status_label));
       });
     } else {
       // meja per agen (maks 4 terlihat); agen bekerja duduk di mejanya
@@ -151,6 +194,7 @@
   function render(host, data, onOpen) {
     const svg = el("svg", { role: "group", "aria-label": "Peta kantor virtual" });
     labelTop = 0;
+    lounge = [];
     const rects = [];
     let extra = 0;
     data.rooms.forEach((room) => {
@@ -165,13 +209,15 @@
     el("polygon", { points: pts([[-0.6, maxY + 0.6, 0], [maxX + 0.6, maxY + 0.6, 0], [maxX + 0.6, maxY + 0.6, -1.4], [-0.6, maxY + 0.6, -1.4]]), fill: "#cfd6e4" }, base);
     el("polygon", { points: pts([[maxX + 0.6, -0.6, 0], [maxX + 0.6, maxY + 0.6, 0], [maxX + 0.6, maxY + 0.6, -1.4], [maxX + 0.6, -0.6, -1.4]]), fill: "#dde3ee" }, base);
 
-    rects.sort((a, b) => (a[1][0] + a[1][1]) - (b[1][0] + b[1][1]));
+    // urutan gambar: dari belakang ke depan menurut sudut terjauh ruangan
+    rects.sort((a, b) => (a[1][0] + a[1][2] + a[1][1] + a[1][3]) - (b[1][0] + b[1][2] + b[1][1] + b[1][3]));
     rects.forEach(([room, r]) => drawRoom(svg, room, r, onOpen));
 
     const [minx] = P(0, maxY, 0), [maxx] = P(maxX, 0, 0);
     const top = Math.min(labelTop, P(0, 0, WALL)[1]), bottom = P(maxX, maxY, -1.6)[1];
     svg.setAttribute("viewBox", `${(minx - 14).toFixed(0)} ${(top - 10).toFixed(0)} ${(maxx - minx + 28).toFixed(0)} ${(bottom - top + 20).toFixed(0)}`);
     host.replaceChildren(svg);
+    startChatter(svg, lounge);
   }
 
   // ---------- drawer detail ruangan ----------
@@ -220,11 +266,11 @@
       drawer.querySelector("[data-room-desc]").textContent = room.description || "";
       const agents = drawer.querySelector("[data-room-agents]");
       agents.replaceChildren();
-      room.agents.forEach((a) => li(agents, a.name, a.title, a.url, "ag-" + a.status, a.status_label));
+      room.agents.forEach((a) => li(agents, a.name, a.title + (a.model ? " · " + a.model : ""), a.url, "ag-" + a.status, a.status_label));
       if (!room.agents.length) li(agents, room.slug === "lounge" ? "Tidak ada agen siaga" : "Belum ada agen", "", null);
       const tasks = drawer.querySelector("[data-room-tasks]");
       tasks.replaceChildren();
-      room.tasks.forEach((t) => li(tasks, t.title, t.agent ? "PIC: " + t.agent : "Belum ada PIC", t.url, "st-" + t.status, t.status_label));
+      room.tasks.forEach((t) => li(tasks, t.title, (t.agent ? "PIC: " + t.agent : "Belum ada PIC") + " · " + t.model, t.url, "st-" + t.status, t.status_label));
       if (!room.tasks.length) li(tasks, "Tidak ada tugas aktif", "", null);
       drawer.querySelector("[data-room-taskcount]").textContent = room.task_count ? "(" + room.task_count + ")" : "";
       const extra = drawer.querySelector("[data-room-extra]");

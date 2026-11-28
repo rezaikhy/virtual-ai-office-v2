@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, agent_status, task_status, avatar, dept_dot, activity_list, priority with context %}
+{% from "_macros.html" import icon, csrf, agent_status, task_status, avatar, dept_dot, activity_list, priority, model_badge with context %}
 {% block title %}{{ agent.name }}{% endblock %}
 {% block heading %}<h1>{{ agent.name }}</h1><p><a href="{{ url_for('agents_page') }}">Agen</a> / Detail</p>{% endblock %}
 {% block content %}
@@ -16,7 +16,8 @@
       <dt>Antrean</dt><dd>{{ summary.queued }} tugas</dd>
       <dt>Selesai hari ini</dt><dd>{{ summary.done_today }} tugas</dd>
       <dt>Dibuat</dt><dd>{{ agent.created_at|dt }}</dd>
-      <dt>Integrasi AI</dt><dd>Belum terhubung</dd>
+      <dt>Level Claude saat ini</dt><dd>{% if agent.cur_difficulty %}{{ model_badge(agent.cur_difficulty) }}{% else %}-{% endif %}</dd>
+      <dt>Integrasi AI</dt><dd>Belum terhubung (tanpa biaya API)</dd>
     </dl>
     {% if is_owner %}
     <div class="actions">
@@ -41,9 +42,9 @@
   {% if not can_see_tasks %}<p class="empty">Daftar tugas hanya terlihat oleh Owner dan agen terkait.</p>
   {% elif tasks %}
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Tugas</th><th>Prioritas</th><th>Status</th><th>Progres</th><th>Deadline</th></tr></thead>
+    <thead><tr><th>Tugas</th><th>Prioritas</th><th>Level Claude</th><th>Status</th><th>Progres</th><th>Deadline</th></tr></thead>
     <tbody>{% for t in tasks %}
-      <tr><td><a href="{{ url_for('task_detail', task_id=t.id) }}">{{ t.title }}</a></td><td>{{ priority(t.priority) }}</td>
+      <tr><td><a href="{{ url_for('task_detail', task_id=t.id) }}">{{ t.title }}</a></td><td>{{ priority(t.priority) }}</td><td>{{ model_badge(t.difficulty) }}</td>
         <td>{{ task_status(t.status) }}</td><td><progress max="100" value="{{ t.progress }}">{{ t.progress }}%</progress></td><td>{{ t.deadline|local_dt }}</td></tr>
     {% endfor %}</tbody>
   </table></div>

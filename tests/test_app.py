@@ -182,7 +182,24 @@ class TaskFlow(Base):
         self.c.post("/tasks/new", data={"title": "x", "department_id": DATA_DEPT, "agent_id": fin_agent, "priority": "high"})
         self.c.post("/tasks/new", data={"title": "", "department_id": DATA_DEPT, "priority": "high"})
         self.c.post("/tasks/new", data={"title": "x", "department_id": DATA_DEPT, "priority": "nope"})
+        self.c.post("/tasks/new", data={"title": "x", "department_id": DATA_DEPT, "priority": "high", "difficulty": "extreme"})
         self.assertEqual(db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0], before)
+
+    def test_difficulty_sets_claude_level(self):
+        expected = {"low": "Claude Haiku", "medium": "Claude Sonnet", "high": "Claude Opus"}
+        for level, model in expected.items():
+            tid = self.new_task(title=f"Kesulitan {level}", difficulty=level)
+            self.assertEqual(db().execute("SELECT difficulty FROM tasks WHERE id = ?", (tid,)).fetchone()[0], level)
+            self.assertIn(model, self.c.get(f"/tasks/{tid}").get_data(as_text=True))
+            room = next(r for r in self.c.get("/api/office").get_json()["rooms"] if r["slug"] == "data")
+            self.assertEqual(next(t for t in room["tasks"] if t["id"] == tid)["model"], model)
+        # agen yang bekerja memakai level dari tugas tersulitnya
+        self.login_as(AGENT_USER)
+        hard = db().execute("SELECT id FROM tasks WHERE title = 'Kesulitan high'").fetchone()[0]
+        self.c.post(f"/tasks/{hard}/status", data={"status": "in_progress"})
+        self.login_as(OWNER)
+        agents = [a for r in self.c.get("/api/office").get_json()["rooms"] if r["slug"] == "data" for a in r["agents"]]
+        self.assertEqual(next(a for a in agents if a["id"] == AGENT)["model"], "Claude Opus")
         tid = self.new_task(title="<script>alert(1)</script>")
         html = self.c.get(f"/tasks/{tid}").get_data(as_text=True)
         self.assertNotIn("<script>alert(1)</script>", html)

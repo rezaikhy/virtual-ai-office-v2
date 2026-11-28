@@ -16,8 +16,15 @@ PRIORITY_LABELS = {"low": "Rendah", "medium": "Sedang", "high": "Tinggi", "urgen
 AGENT_STATUS_LABELS = {
     "working": "Sedang Bekerja",
     "waiting": "Menunggu Persetujuan",
-    "idle": "Siaga",
+    "idle": "Santai di Lounge",
     "offline": "Nonaktif",
+}
+# Kesulitan tugas menentukan level Claude yang dipakai agen.
+# Belum ada panggilan API (tanpa biaya); ini penetapan level untuk integrasi nanti.
+DIFFICULTY = {
+    "low": {"label": "Rendah", "model": "Claude Haiku", "model_id": "claude-haiku-5-5"},
+    "medium": {"label": "Sedang", "model": "Claude Sonnet", "model_id": "claude-sonnet-5-5"},
+    "high": {"label": "Profesional / Berat", "model": "Claude Opus", "model_id": "claude-opus-5-5"},
 }
 APPROVAL_LABELS = {"pending": "Menunggu Persetujuan", "approved": "Disetujui", "rejected": "Ditolak"}
 COLORS = ("blue", "violet", "orange", "green", "rose", "cyan", "indigo", "purple", "pink", "amber")
@@ -118,7 +125,9 @@ AGENT_SELECT = """
     SELECT a.*, d.name AS dept_name, d.slug AS dept_slug, d.color AS dept_color,
            u.username AS username,
            EXISTS (SELECT 1 FROM tasks t WHERE t.agent_id = a.id AND t.status = 'in_progress') AS working,
-           EXISTS (SELECT 1 FROM tasks t WHERE t.agent_id = a.id AND t.status = 'waiting_approval') AS waiting
+           EXISTS (SELECT 1 FROM tasks t WHERE t.agent_id = a.id AND t.status = 'waiting_approval') AS waiting,
+           (SELECT t.difficulty FROM tasks t WHERE t.agent_id = a.id AND t.status = 'in_progress'
+              ORDER BY CASE t.difficulty WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END LIMIT 1) AS cur_difficulty
     FROM agents a
     JOIN departments d ON d.id = a.department_id
     LEFT JOIN users u ON u.id = a.user_id

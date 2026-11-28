@@ -18,6 +18,11 @@
 <span class="prio prio-{{ p }}">{{ S.PRIORITY_LABELS.get(p, p) }}</span>
 {%- endmacro %}
 
+{% macro model_badge(d) -%}
+{% set m = S.DIFFICULTY.get(d, S.DIFFICULTY['medium']) %}
+<span class="model model-{{ d }}" title="Kesulitan {{ m.label }} → {{ m.model }}">{{ m.model }}</span>
+{%- endmacro %}
+
 {% macro avatar(name, color="blue", size="") -%}
 <span class="avatar c-{{ color }} {{ size }}" aria-hidden="true">{{ S.initials(name) }}</span>
 {%- endmacro %}

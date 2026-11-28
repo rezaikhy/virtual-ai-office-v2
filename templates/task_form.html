@@ -29,6 +29,11 @@
     <label>Deadline
       <input type="datetime-local" name="deadline" value="{{ form.deadline or '' }}"></label>
   </div>
+  <label>Tingkat kesulitan → level Claude
+    <select name="difficulty">
+      {% for k, d in S.DIFFICULTY.items() %}<option value="{{ k }}" {{ 'selected' if (form.difficulty or 'medium') == k }}>{{ d.label }} → {{ d.model }}</option>{% endfor %}
+    </select>
+    <small class="muted">Agen wajib memakai level ini. Saat ini hanya dicatat; Claude belum dipanggil sehingga tidak ada biaya API.</small></label>
   <div class="actions">
     <button class="btn" type="submit">Simpan</button>
     <a class="btn ghost" href="{{ url_for('task_detail', task_id=task.id) if task else url_for('tasks_page') }}">Batal</a>

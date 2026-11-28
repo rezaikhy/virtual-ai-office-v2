@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, task_status, agent_status, avatar, activity_list, dept_dot with context %}
+{% from "_macros.html" import icon, task_status, agent_status, avatar, activity_list, dept_dot, model_badge with context %}
 {% block title %}Beranda{% endblock %}
 {% block heading %}
   <h1>{{ greeting }}, {{ current_user.username }} 👋</h1>
@@ -71,7 +71,7 @@
       {% set cur = focus_detail.current %}
       <small>Tugas saat ini</small>
       {% if cur %}
-        <p><a href="{{ url_for('task_detail', task_id=cur.id) }}">{{ cur.title }}</a></p>
+        <p><a href="{{ url_for('task_detail', task_id=cur.id) }}">{{ cur.title }}</a> {{ model_badge(cur.difficulty) }}</p>
         <div class="progress-row"><progress max="100" value="{{ cur.progress }}">{{ cur.progress }}%</progress><span>{{ cur.progress }}%</span></div>
         <small>Mulai {{ cur.started_at|dt if cur.started_at else '-' }}{% if cur.deadline %} · Deadline {{ cur.deadline|local_dt }}{% endif %}</small>
       {% else %}<p class="muted">Tidak ada tugas berjalan.</p>{% endif %}

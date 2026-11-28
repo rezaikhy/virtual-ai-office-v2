@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, task_status, approval_status, priority, dept_dot, activity_list with context %}
+{% from "_macros.html" import icon, csrf, task_status, approval_status, priority, dept_dot, activity_list, model_badge with context %}
 {% block title %}{{ task.title }}{% endblock %}
 {% block heading %}<h1>{{ task.title }}</h1><p><a href="{{ url_for('tasks_page') }}">Tugas</a> / #{{ task.id }}</p>{% endblock %}
 {% block content %}
@@ -13,6 +13,8 @@
       <dt>Departemen</dt><dd><a href="{{ url_for('department_detail', dept_id=task.department_id) }}">{{ dept_dot(task.dept_name, task.dept_color) }}</a></dd>
       <dt>Agen / PIC</dt><dd>{% if task.agent_id %}<a href="{{ url_for('agent_detail', agent_id=task.agent_id) }}">{{ task.agent_name }}</a>{% else %}Belum ditentukan{% endif %}</dd>
       <dt>Prioritas</dt><dd>{{ priority(task.priority) }}</dd>
+      <dt>Kesulitan</dt><dd>{{ S.DIFFICULTY[task.difficulty].label }}</dd>
+      <dt>Level Claude</dt><dd>{{ model_badge(task.difficulty) }}</dd>
       <dt>Deadline</dt><dd>{{ task.deadline|local_dt }}</dd>
       <dt>Dibuat</dt><dd>{{ task.created_at|dt }}{% if task.creator %} oleh {{ task.creator }}{% endif %}</dd>
       <dt>Mulai</dt><dd>{{ task.started_at|dt }}</dd>

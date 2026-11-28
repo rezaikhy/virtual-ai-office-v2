@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, task_status, priority, dept_dot with context %}
+{% from "_macros.html" import icon, task_status, priority, dept_dot, model_badge with context %}
 {% block title %}Tugas & Antrean{% endblock %}
 {% block heading %}<h1>Tugas &amp; Antrean</h1><p>{{ 'Seluruh tugas kantor.' if is_owner else 'Tugas yang ditugaskan kepada Anda.' }}</p>{% endblock %}
 {% block content %}
@@ -30,7 +30,7 @@
 
   {% if tasks %}
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Nama Tugas</th><th>Departemen</th><th>Agen / PIC</th><th>Prioritas</th><th>Status</th><th>Progres</th><th>Deadline</th></tr></thead>
+    <thead><tr><th>Nama Tugas</th><th>Departemen</th><th>Agen / PIC</th><th>Prioritas</th><th>Level Claude</th><th>Status</th><th>Progres</th><th>Deadline</th></tr></thead>
     <tbody>
     {% for t in tasks %}
       <tr>
@@ -38,6 +38,7 @@
         <td>{{ dept_dot(t.dept_name, t.dept_color) }}</td>
         <td>{{ t.agent_name or '-' }}</td>
         <td>{{ priority(t.priority) }}</td>
+        <td>{{ model_badge(t.difficulty) }}</td>
         <td>{{ task_status(t.status) }}</td>
         <td><progress max="100" value="{{ t.progress }}">{{ t.progress }}%</progress></td>
         <td>{{ t.deadline|local_dt }}</td>
