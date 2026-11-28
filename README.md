@@ -10,6 +10,16 @@ cd D:\Project\virtual-ai-office-v2
 .venv\Scripts\python app.py          # buka http://127.0.0.1:5000
 ```
 
+Sehari-hari server berjalan otomatis di latar belakang (mode remote/Tailscale) setiap login Windows:
+
+```powershell
+.\scripts\server.ps1 status      # cek
+.\scripts\server.ps1 restart     # setelah update; menolak bila agen sedang bekerja dengan Claude
+.\scripts\autostart.ps1          # pasang autostart (sudah terpasang); -Remove untuk melepas
+```
+
+Log server: `instance\logs\server.log` dan `server-error.log`.
+
 Database baru (instalasi kosong): `.venv\Scripts\python database.py`, lalu `create_owner.py`.
 
 ## Pengujian
@@ -39,5 +49,6 @@ Copy-Item backups\<nama-file>.db instance\office_v2.db
 
 ## Catatan
 
-- Agen adalah profil kerja. Belum ada integrasi model AI/API; status agen diturunkan dari tugas yang tercatat.
+- Agen mengerjakan tugas lewat Claude Code CLI dengan akun langganan Pro Owner (tanpa API key); lihat `CLAUDE.md`.
+- Status proyek, keputusan, dan pekerjaan tertunda: `docs\STATUS.md`.
 - Waktu `created_at` disimpan UTC (bawaan SQLite) dan ditampilkan dalam zona waktu komputer; deadline disimpan sebagai waktu lokal.

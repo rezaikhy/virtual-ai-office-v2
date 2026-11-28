@@ -18,3 +18,5 @@ backups/
 virtual-ai-office-v2-source.zip
 instance/agent_workspace/
 _review/
+instance/logs/
+instance/server.pid

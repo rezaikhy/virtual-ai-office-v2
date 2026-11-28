@@ -18,3 +18,10 @@
 
 Aturan pemeriksaan ada di `cost_guard.py`. Di aplikasi, Zahra (AI Manager) menjalankannya otomatis
 setiap aplikasi start dan atas permintaan Owner; hasilnya tercatat di audit log dan tampil di Beranda.
+
+## Memulai sesi baru (hemat kuota)
+- Baca `docs/STATUS.md` dulu: kondisi proyek, keputusan, dan pekerjaan tertunda. Jangan menelusuri seluruh kode
+  bila tidak perlu; buka hanya berkas yang relevan dengan permintaan.
+- Server berjalan otomatis di latar belakang. Setelah update: `.\scripts\server.ps1 restart`
+  (bukan menjalankan `app.py` di terminal, karena port 5000 sudah dipakai server latar belakang).
+- Selesai update: perbarui `docs/STATUS.md` (fitur, migrasi terakhir, jumlah test, pekerjaan tertunda).

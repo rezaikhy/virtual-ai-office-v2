@@ -31,7 +31,7 @@ FORBIDDEN_TEXT = re.compile(
     re.IGNORECASE,
 )
 SOURCE_GLOBS = ["*.py", "migrations/*.sql", "templates/*.html", "static/js/*.js", "agent_skills/*/*.md",
-                "*.ps1", "*.bat", "*.cmd", "*.txt", "*.toml", "*.cfg", "*.ini"]
+                "*.ps1", "*.bat", "*.cmd", "*.txt", "*.toml", "*.cfg", "*.ini", "scripts/*.ps1"]
 # Berkas yang memang memuat pola terlarang sebagai daftar periksa, bukan pemakaian.
 SELF_FILES = {"cost_guard.py"}
 REQUIRED_STRIPPED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
