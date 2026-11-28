@@ -5,12 +5,12 @@
 {% block content %}
 <form class="card form" method="post">
   {{ csrf() }}
-  <label>Judul tugas <span class="req">*</span>
+  <label><span>Judul tugas <span class="req">*</span></span>
     <input name="title" required maxlength="150" value="{{ form.title or '' }}"></label>
   <label>Deskripsi
     <textarea name="description" maxlength="2000" rows="4">{{ form.description or '' }}</textarea></label>
   <div class="form-row">
-    <label>Departemen <span class="req">*</span>
+    <label><span>Departemen <span class="req">*</span></span>
       <select name="department_id" required data-dept-select>
         <option value="">— Pilih —</option>
         {% for d in depts %}<option value="{{ d.id }}" {{ 'selected' if (form.department_id or '')|string == d.id|string }}>{{ d.name }}</option>{% endfor %}

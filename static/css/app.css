@@ -371,6 +371,30 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 .agent-fig:hover .body, .agent-fig:focus-visible .body { filter: drop-shadow(0 0 3px #2f6bf0); }
 .agent-fig:focus-visible .name-tag { fill: #2f6bf0; }
 
+/* tugas rutin */
+.actions.tight { margin: 0; gap: 8px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.row-actions form { margin: 0; }
+.off-row td { opacity: .55; }
+.day-picker, .mode-picker { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.day-picker legend, .mode-picker legend { font-weight: 500; font-size: 13px; padding: 0 4px; }
+.day { flex-direction: row; }
+.day input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
+.day span { display: inline-block; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; font-weight: 500; }
+.day input:checked + span { background: var(--primary); border-color: var(--primary); color: #fff; }
+.day input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.day-shortcuts { flex-basis: 100%; display: flex; gap: 14px; margin-top: 4px; }
+.mode { flex: 1 1 260px; flex-direction: row; align-items: flex-start; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.mode input { width: auto; min-height: 0; margin-top: 3px; }
+.mode span { display: flex; flex-direction: column; gap: 2px; }
+.mode small { color: var(--muted); font-weight: 400; }
+.mode:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+/* toast notifikasi */
+#toasts { position: fixed; right: 18px; bottom: 18px; z-index: 80; display: flex; flex-direction: column; gap: 10px; max-width: min(360px, calc(100vw - 36px)); }
+.toast { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--side); color: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); animation: pop .25s ease-out; }
+.toast:hover { text-decoration: none; filter: brightness(1.1); }
+.toast strong { font-size: 12px; color: #9fc0ff; }
+
 /* cari agen di Kantor Virtual */
 .office-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; align-items: start; }
 .office-filter { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 40px); }

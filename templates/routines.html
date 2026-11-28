@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf, priority, dept_dot, model_badge with context %}
+{% block title %}Tugas Rutin{% endblock %}
+{% block heading %}<h1>Tugas Rutin</h1><p><a href="{{ url_for('tasks_page') }}">Tugas &amp; Antrean</a> / Jadwal tugas berulang</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-head">
+    <h2>{{ routines|length }} tugas rutin</h2>
+    <a class="btn sm" href="{{ url_for('routine_form') }}">{{ icon('plus') }}Tugas rutin baru</a>
+  </div>
+  <p class="small muted">Pada jam &amp; hari terpilih, tugas otomatis dibuat di Tugas &amp; Antrean dan pop-up notifikasi dikirim.
+    <b>Otomatis</b>: agen langsung mengerjakan dengan Claude (kuota langganan Pro, tanpa API berbayar).
+    <b>Manual</b>: Anda yang memulai. Jika server mati saat jam mulai, tugas dijalankan sekali saat server menyala lagi di hari yang sama.</p>
+  {% if routines %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Tugas</th><th>Departemen / Agen</th><th>Jadwal</th><th>Aksi</th><th>Level Claude</th><th>Berikutnya</th><th></th></tr></thead>
+    <tbody>
+    {% for r in routines %}
+      <tr class="{{ '' if r.is_active else 'off-row' }}">
+        <td><strong>{{ r.title }}</strong><br><small class="muted">{{ r.n_tasks }} kali dibuat{% if r.last_run_on %} · terakhir {{ r.last_run_on }}{% endif %}</small></td>
+        <td>{{ dept_dot(r.dept_name, r.dept_color) }}<br><small class="muted">{{ r.agent_name or 'Belum ada PIC' }}</small></td>
+        <td><strong>{{ r.start_time }}</strong><br><small class="muted">{{ r.days_label }}</small></td>
+        <td><span class="badge {{ 'st-in_progress' if r.mode == 'auto' else 'st-queued' }}"><i></i>{{ 'Otomatis' if r.mode == 'auto' else 'Manual' }}</span></td>
+        <td>{{ model_badge(r.difficulty) }}</td>
+        <td>{% if r.next %}{{ S.DAYS[r.next.weekday()][:3] }} {{ r.next.strftime('%d/%m %H:%M') }}{% else %}<span class="muted">Dijeda</span>{% endif %}</td>
+        <td class="row-actions">
+          <a class="btn ghost sm" href="{{ url_for('routine_form', routine_id=r.id) }}">{{ icon('edit') }}Edit</a>
+          <form method="post" action="{{ url_for('routine_run_now', routine_id=r.id) }}">{{ csrf() }}
+            <button class="btn ghost sm" type="submit" title="Buat tugasnya sekarang tanpa menunggu jadwal">{{ icon('activity') }}Jalankan</button></form>
+          <form method="post" action="{{ url_for('routine_toggle', routine_id=r.id) }}">{{ csrf() }}
+            <button class="btn ghost sm" type="submit">{{ icon('power') }}{{ 'Jeda' if r.is_active else 'Aktifkan' }}</button></form>
+          <form method="post" action="{{ url_for('routine_delete', routine_id=r.id) }}" data-confirm="Hapus tugas rutin {{ r.title }}? Tugas yang sudah dibuat tetap tersimpan.">{{ csrf() }}
+            <button class="btn danger sm" type="submit" aria-label="Hapus">{{ icon('trash') }}</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="empty">Belum ada tugas rutin.</p>{% endif %}
+</div>
+{% endblock %}

@@ -116,6 +116,49 @@ def call_claude(prompt, difficulty):
     return True, text
 
 
+TASK_RUN_SQL = """
+    SELECT t.*, d.name AS dept_name, a.name AS agent_name, a.title AS agent_title, a.user_id AS agent_user_id
+    FROM tasks t JOIN departments d ON d.id = t.department_id
+    LEFT JOIN agents a ON a.id = t.agent_id
+    WHERE t.id = ?
+"""
+
+
+def begin_task_run(db_path, con, task_id, actor_id):
+    """Mulai pengerjaan tugas oleh Claude (dipakai tombol manual & tugas rutin otomatis).
+
+    Pemanggil sudah memeriksa hak akses. Mengembalikan (berhasil, pesan).
+    """
+    task = con.execute(TASK_RUN_SQL, (task_id,)).fetchone()
+    if task is None:
+        return False, "Tugas tidak ditemukan."
+    if task["status"] not in ("queued", "in_progress"):
+        return False, "Hanya tugas yang menunggu atau sedang diproses yang bisa dikerjakan Claude."
+    ok, msg = auth_check(force=True)
+    if not ok:
+        return False, msg
+    expire_stale(con)
+    if con.execute("SELECT 1 FROM task_runs WHERE task_id = ? AND status = 'running'", (task_id,)).fetchone():
+        return False, "Tugas ini sedang dikerjakan Claude. Tunggu sampai selesai."
+    model = s.DIFFICULTY[task["difficulty"]]["model"]
+    with con:
+        run_id = con.execute(
+            "INSERT INTO task_runs (task_id, difficulty, model, started_by) VALUES (?, ?, ?, ?)",
+            (task_id, task["difficulty"], model, actor_id),
+        ).lastrowid
+        if task["status"] == "queued":
+            con.execute("UPDATE tasks SET status = 'in_progress', started_at = COALESCE(started_at, CURRENT_TIMESTAMP),"
+                        " updated_at = CURRENT_TIMESTAMP WHERE id = ?", (task_id,))
+            s.audit(con, actor_id, "task_status", "task", task_id,
+                    {"title": task["title"], "old": "queued", "new": "in_progress"})
+        s.audit(con, actor_id, "agent_run_started", "task", task_id,
+                {"title": task["title"], "run_id": run_id, "model": model})
+        notify_ids = set(s.owner_ids(con)) | {task["agent_user_id"], actor_id}
+    prompt = build_prompt(task, task["agent_name"], task["agent_title"] or "", task["dept_name"])
+    start(db_path, run_id, task_id, prompt, task["difficulty"], actor_id, notify_ids - {None}, f"/tasks/{task_id}")
+    return True, f"{task['agent_name'] or 'Agen'} mulai mengerjakan dengan {model}."
+
+
 def expire_stale(con):
     """Tandai gagal pengerjaan/chat yang macet (mis. server dimatikan saat berjalan)."""
     con.execute(

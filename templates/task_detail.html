@@ -13,6 +13,7 @@
       <dt>Departemen</dt><dd><a href="{{ url_for('department_detail', dept_id=task.department_id) }}">{{ dept_dot(task.dept_name, task.dept_color) }}</a></dd>
       <dt>Agen / PIC</dt><dd>{% if task.agent_id %}<a href="{{ url_for('agent_detail', agent_id=task.agent_id) }}">{{ task.agent_name }}</a>{% else %}Belum ditentukan{% endif %}</dd>
       <dt>Prioritas</dt><dd>{{ priority(task.priority) }}</dd>
+      {% if task.routine_id %}<dt>Sumber</dt><dd>{% if is_owner %}<a href="{{ url_for('routines_page') }}">Tugas rutin terjadwal</a>{% else %}Tugas rutin terjadwal{% endif %}</dd>{% endif %}
       <dt>Kesulitan</dt><dd>{{ S.DIFFICULTY[task.difficulty].label }}</dd>
       <dt>Level Claude</dt><dd>{{ model_badge(task.difficulty) }}</dd>
       <dt>Deadline</dt><dd>{{ task.deadline|local_dt }}</dd>
@@ -47,7 +48,7 @@
     <form class="card form" method="post" action="{{ url_for('task_request_approval', task_id=task.id) }}">
       {{ csrf() }}
       <h2>Ajukan Persetujuan Owner</h2>
-      <label>Alasan / yang perlu disetujui <span class="req">*</span>
+      <label><span>Alasan / yang perlu disetujui <span class="req">*</span></span>
         <textarea name="reason" required maxlength="1000" rows="3"></textarea></label>
       <div class="actions"><button class="btn ghost" type="submit">{{ icon('shield') }}Kirim permintaan</button></div>
     </form>

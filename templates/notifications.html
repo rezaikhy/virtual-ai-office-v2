@@ -5,6 +5,15 @@
 {% block content %}
 <div class="card">
   <div class="card-head">
+    <h2>Pop-up di HP / laptop</h2>
+    <button type="button" class="btn sm" data-enable-popup>{{ icon('bell') }}Aktifkan pop-up di perangkat ini</button>
+  </div>
+  <p class="small muted">Pop-up muncul saat tugas rutin waktunya jalan dan saat ada notifikasi baru, selama aplikasi terbuka
+    di browser perangkat itu (boleh di tab lain/latar). Aktifkan sekali di setiap HP atau laptop.</p>
+  <p class="small" data-popup-status></p>
+</div>
+<div class="card">
+  <div class="card-head">
     <h2>{{ unread_count }} belum dibaca</h2>
     {% if unread_count %}
     <form method="post" action="{{ url_for('notifications_read_all') }}">{{ csrf() }}

@@ -5,7 +5,7 @@
 {% block content %}
 <form class="card form" method="post">
   {{ csrf() }}
-  <label>Nama <span class="req">*</span>
+  <label><span>Nama <span class="req">*</span></span>
     <input name="name" required maxlength="60" value="{{ form.name or '' }}"></label>
   <label>Jenis ruangan
     <select name="kind">

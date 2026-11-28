@@ -10,7 +10,9 @@
       <a class="{{ 'on' if tab == key }}" href="{{ url_for('tasks_page', tab=key, q=q or None, dept=dept, agent=agent) }}">{{ label }} ({{ tab_counts[key] }})</a>
       {% endfor %}
     </nav>
-    {% if is_owner %}<a class="btn sm" href="{{ url_for('task_new') }}">{{ icon('plus') }}Tugas baru</a>{% endif %}
+    {% if is_owner %}<span class="actions tight">
+      <a class="btn ghost sm" href="{{ url_for('routines_page') }}">{{ icon('clock') }}Tugas rutin</a>
+      <a class="btn sm" href="{{ url_for('task_new') }}">{{ icon('plus') }}Tugas baru</a></span>{% endif %}
   </div>
 
   <form class="filters" method="get" role="search">

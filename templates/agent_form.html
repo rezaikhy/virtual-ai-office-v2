@@ -5,11 +5,11 @@
 {% block content %}
 <form class="card form" method="post">
   {{ csrf() }}
-  <label>Nama agen <span class="req">*</span>
+  <label><span>Nama agen <span class="req">*</span></span>
     <input name="name" required maxlength="80" value="{{ form.name or '' }}"></label>
   <label>Jabatan / peran
     <input name="title" maxlength="80" value="{{ form.title or '' }}" placeholder="Contoh: Data Analyst"></label>
-  <label>Departemen <span class="req">*</span>
+  <label><span>Departemen <span class="req">*</span></span>
     <select name="department_id" required>
       <option value="">— Pilih —</option>
       {% set sel = (form.department_id or preset_dept)|string %}

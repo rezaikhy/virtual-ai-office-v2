@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
 </head>
-<body data-refresh="{{ prefs.refresh_seconds }}">
+<body data-refresh="{{ prefs.refresh_seconds }}"{% if current_user %} data-last-notif="{{ last_notif_id }}"{% endif %}>
 {% include "_icons.html" %}
 <div class="shell">
   <aside class="sidebar" id="sidebar">

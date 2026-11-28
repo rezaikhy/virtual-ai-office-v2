@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -452,6 +453,103 @@ class CostGuardTests(Base):
         prompt = self.call.call_args.args[0]
         self.assertIn("Penjaga Biaya", prompt)
         self.assertIn("Paket terpasang", prompt)
+
+
+class RoutineTests(Base):
+    def make(self, **kw):
+        data = {"title": "Laporan harian", "description": "rekap", "department_id": DATA_DEPT, "agent_id": AGENT,
+                "priority": "medium", "difficulty": "low", "start_time": "09:00", "days": ["0", "2", "4"],
+                "mode": "manual"}
+        data.update(kw)
+        self.login_as(OWNER)
+        r = self.c.post("/routines/new", data=data)
+        self.assertEqual(r.status_code, 302, r.get_data(as_text=True)[:300])
+        return db().execute("SELECT * FROM routines ORDER BY id DESC").fetchone()
+
+    def test_owner_only_and_validation(self):
+        self.login_as(AGENT_USER)
+        self.assertEqual(self.c.get("/routines").status_code, 403)
+        self.assertEqual(self.c.post("/routines/new", data={}).status_code, 403)
+        self.login_as(OWNER)
+        before = db().execute("SELECT COUNT(*) FROM routines").fetchone()[0]
+        base = {"title": "x", "department_id": DATA_DEPT, "priority": "medium", "difficulty": "low", "mode": "manual"}
+        self.c.post("/routines/new", data=dict(base, start_time="09:00"))                       # tanpa hari
+        self.c.post("/routines/new", data=dict(base, start_time="25:00", days=["1"]))           # jam salah
+        self.c.post("/routines/new", data=dict(base, start_time="09:00", days=["1"], mode="x"))  # mode salah
+        self.assertEqual(db().execute("SELECT COUNT(*) FROM routines").fetchone()[0], before)
+        for url in ["/routines", "/routines/new", "/tasks"]:
+            self.assertEqual(self.c.get(url).status_code, 200, url)
+
+    def test_scheduler_creates_once_on_selected_days(self):
+        r = self.make(title="Rutin Rabu", days=["2"], start_time="09:00")
+        wed_early = datetime(2026, 12, 2, 8, 59)     # Rabu, sebelum jam mulai
+        wed = datetime(2026, 12, 2, 9, 0)
+        thu = datetime(2026, 12, 3, 9, 30)           # Kamis, tidak dipilih
+        sch = office.scheduler
+        self.assertNotIn(r["id"], self.created(sch.run_due(DB, wed_early)))
+        made = sch.run_due(DB, wed)
+        mine = [t for t in made if db().execute("SELECT routine_id FROM tasks WHERE id = ?", (t,)).fetchone()[0] == r["id"]]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(self.created(sch.run_due(DB, datetime(2026, 12, 2, 18, 0))), set())   # tidak dobel
+        self.assertNotIn(r["id"], self.created(sch.run_due(DB, thu)))
+        task = db().execute("SELECT * FROM tasks WHERE id = ?", (mine[0],)).fetchone()
+        self.assertEqual((task["status"], task["agent_id"], task["difficulty"]), ("queued", AGENT, "low"))
+        note = db().execute("SELECT title FROM notifications WHERE user_id = ? AND link = ?",
+                            (AGENT_USER, f"/tasks/{mine[0]}")).fetchone()
+        self.assertIn("Rutin Rabu", note["title"])
+        fresh = db().execute("SELECT * FROM routines WHERE id = ?", (r["id"],)).fetchone()
+        nxt = sch.next_run(fresh, datetime(2026, 12, 2, 10, 0))
+        self.assertEqual(nxt, datetime(2026, 12, 9, 9, 0))
+
+    def created(self, task_ids):
+        return {db().execute("SELECT routine_id FROM tasks WHERE id = ?", (t,)).fetchone()[0] for t in task_ids}
+
+    def test_auto_mode_runs_claude_or_reports_why_not(self):
+        r = self.make(title="Rutin otomatis", mode="auto", days=["0", "1", "2", "3", "4", "5", "6"], start_time="00:00")
+        # CLI belum siap -> tugas tetap di antrean, Owner diberi tahu
+        task_id = office.scheduler.trigger(DB, db(), r, datetime.now(), None, forced=True)
+        self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()[0], "queued")
+        note = db().execute("SELECT title FROM notifications WHERE user_id = ? ORDER BY id DESC", (OWNER,)).fetchone()
+        self.assertIn("belum bisa dikerjakan", note["title"])
+        # CLI siap -> agen langsung mengerjakan dengan level sesuai kesulitan
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (True, "selesai")
+        self.login_as(OWNER)
+        r2 = self.c.post(f"/routines/{r['id']}/run")
+        tid = int(r2.headers["Location"].split("/")[-1])
+        for _ in range(50):
+            run = db().execute("SELECT status, model FROM task_runs WHERE task_id = ?", (tid,)).fetchone()
+            if run and run["status"] != "running":
+                break
+            time.sleep(0.1)
+        self.assertEqual((run["status"], run["model"]), ("done", "Claude Haiku"))
+
+    def test_toggle_delete_keeps_tasks(self):
+        r = self.make(title="Rutin hapus")
+        self.c.post(f"/routines/{r['id']}/toggle")
+        self.assertEqual(db().execute("SELECT is_active FROM routines WHERE id = ?", (r["id"],)).fetchone()[0], 0)
+        tid = int(self.c.post(f"/routines/{r['id']}/run").headers["Location"].split("/")[-1])
+        self.c.post(f"/routines/{r['id']}/delete")
+        self.assertIsNone(db().execute("SELECT 1 FROM routines WHERE id = ?", (r["id"],)).fetchone())
+        self.assertIsNotNone(db().execute("SELECT 1 FROM tasks WHERE id = ?", (tid,)).fetchone())
+
+    def test_popup_poll_and_service_worker(self):
+        self.make(title="Rutin notif")
+        self.login_as(AGENT_USER)
+        last = db().execute("SELECT MAX(id) FROM notifications WHERE user_id = ?", (AGENT_USER,)).fetchone()[0] or 0
+        self.assertIn(f'data-last-notif="{last}"', self.c.get("/").get_data(as_text=True))
+        self.login_as(OWNER)
+        r = db().execute("SELECT * FROM routines WHERE title = 'Rutin notif'").fetchone()
+        self.c.post(f"/routines/{r['id']}/run")
+        self.login_as(AGENT_USER)
+        items = self.c.get(f"/api/notifications/poll?after={last}").get_json()["items"]
+        self.assertTrue(any("Rutin notif" in i["title"] for i in items))
+        owner_only = db().execute("SELECT MAX(id) FROM notifications WHERE user_id = ?", (OWNER,)).fetchone()[0]
+        self.assertNotIn(owner_only, [i["id"] for i in items])   # hanya milik sendiri
+        sw = self.c.get("/sw.js")
+        self.assertEqual(sw.status_code, 200)
+        self.assertIn("javascript", sw.headers["Content-Type"])
 
 
 class RemoteModeTests(unittest.TestCase):

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sqlite3
 import threading
 from datetime import date, datetime, timedelta
@@ -18,6 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import agent_runner
 import cost_guard
+import scheduler
 import services as s
 from migrate import BACKUP_DIR, backup_database
 
@@ -59,7 +61,7 @@ if PUBLIC_MODE:
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-PUBLIC_ENDPOINTS = {"login", "login_post", "static", "health", "favicon"}
+PUBLIC_ENDPOINTS = {"login", "login_post", "static", "health", "favicon", "service_worker"}
 
 
 def get_db():
@@ -164,10 +166,10 @@ def inject_globals():
     if not g.get("user"):
         return {"prefs": {"theme": "light", "refresh_seconds": 0}}
     with get_db() as con:
-        unread = con.execute(
-            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0",
+        unread, last_notif = con.execute(
+            "SELECT COUNT(*) FILTER (WHERE is_read = 0), COALESCE(MAX(id), 0) FROM notifications WHERE user_id = ?",
             (g.user["id"],),
-        ).fetchone()[0]
+        ).fetchone()
         prefs = con.execute(
             "SELECT theme, refresh_seconds FROM user_settings WHERE user_id = ?",
             (g.user["id"],),
@@ -176,6 +178,7 @@ def inject_globals():
         "current_user": g.user,
         "is_owner": g.is_owner,
         "unread_count": unread,
+        "last_notif_id": last_notif,
         "prefs": prefs or {"theme": "light", "refresh_seconds": 60},
         "today_long": s.long_date(datetime.now()),
         "S": s,
@@ -1072,38 +1075,152 @@ def task_run(task_id):
     task = load_task(con, task_id)
     if not can_work_on(task):
         abort(403)
-    back = redirect(url_for("task_detail", task_id=task_id))
-    if task["status"] not in ("queued", "in_progress"):
-        flash("Hanya tugas yang menunggu atau sedang diproses yang bisa dikerjakan Claude.", "error")
-        return back
-    ok, msg = agent_runner.auth_check(force=True)
-    if not ok:
-        flash(msg, "error")
-        return back
-    agent_runner.expire_stale(con)
-    if con.execute("SELECT 1 FROM task_runs WHERE task_id = ? AND status = 'running'", (task_id,)).fetchone():
-        flash("Tugas ini sedang dikerjakan Claude. Tunggu sampai selesai.", "error")
-        return back
-    model = s.DIFFICULTY[task["difficulty"]]["model"]
-    with con:
-        run_id = con.execute(
-            "INSERT INTO task_runs (task_id, difficulty, model, started_by) VALUES (?, ?, ?, ?)",
-            (task_id, task["difficulty"], model, g.user["id"]),
-        ).lastrowid
-        if task["status"] == "queued":
-            con.execute("UPDATE tasks SET status = 'in_progress', started_at = COALESCE(started_at, CURRENT_TIMESTAMP),"
-                        " updated_at = CURRENT_TIMESTAMP WHERE id = ?", (task_id,))
-            s.audit(con, g.user["id"], "task_status", "task", task_id,
-                    {"title": task["title"], "old": "queued", "new": "in_progress"})
-        s.audit(con, g.user["id"], "agent_run_started", "task", task_id,
-                {"title": task["title"], "run_id": run_id, "model": model})
-        notify_ids = set(s.owner_ids(con)) | {task["agent_user_id"], g.user["id"]}
-    agent = con.execute("SELECT title FROM agents WHERE id = ?", (task["agent_id"] or -1,)).fetchone()
-    prompt = agent_runner.build_prompt(task, task["agent_name"], agent["title"] if agent else "", task["dept_name"])
-    agent_runner.start(DATABASE_PATH, run_id, task_id, prompt, task["difficulty"], g.user["id"],
-                       notify_ids - {None}, url_for("task_detail", task_id=task_id))
-    flash(f"{task['agent_name'] or 'Agen'} mulai mengerjakan dengan {model}. Halaman diperbarui otomatis.", "success")
-    return back
+    ok, msg = agent_runner.begin_task_run(DATABASE_PATH, con, task_id, g.user["id"])
+    flash(msg + (" Halaman diperbarui otomatis." if ok else ""), "success" if ok else "error")
+    return redirect(url_for("task_detail", task_id=task_id))
+
+
+# ---------------------------------------------------------------- tugas rutin
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def routine_form_data(con):
+    data = task_form_data(con)          # judul, deskripsi, departemen, agen, prioritas, kesulitan
+    data.pop("deadline", None)
+    data["start_time"] = request.form.get("start_time", "").strip()
+    if not TIME_RE.match(data["start_time"]):
+        raise ValueError("Jam mulai tidak valid (format JJ:MM).")
+    days = sorted({int(d) for d in request.form.getlist("days") if d.isdigit() and 0 <= int(d) <= 6})
+    if not days:
+        raise ValueError("Pilih minimal satu hari.")
+    data["days"] = ",".join(map(str, days))
+    data["mode"] = request.form.get("mode", "manual")
+    if data["mode"] not in scheduler.MODE_LABELS:
+        raise ValueError("Mode aksi tidak valid.")
+    return data
+
+
+def load_routine(con, routine_id):
+    row = con.execute("SELECT * FROM routines WHERE id = ?", (routine_id,)).fetchone()
+    if row is None:
+        abort(404)
+    return row
+
+
+@app.get("/routines")
+@owner_required
+def routines_page():
+    now = datetime.now()
+    with get_db() as con:
+        rows = con.execute(
+            "SELECT r.*, d.name AS dept_name, d.color AS dept_color, a.name AS agent_name,"
+            " (SELECT COUNT(*) FROM tasks t WHERE t.routine_id = r.id) AS n_tasks"
+            " FROM routines r JOIN departments d ON d.id = r.department_id"
+            " LEFT JOIN agents a ON a.id = r.agent_id ORDER BY r.is_active DESC, r.start_time"
+        ).fetchall()
+    items = [dict(r, days_label=scheduler.days_label(r["days"]), next=scheduler.next_run(r, now)) for r in rows]
+    return render_template("routines.html", routines=items)
+
+
+@app.route("/routines/new", methods=["GET", "POST"])
+@app.route("/routines/<int:routine_id>/edit", methods=["GET", "POST"])
+@owner_required
+def routine_form(routine_id=None):
+    con = get_db()
+    routine = load_routine(con, routine_id) if routine_id else None
+    form = routine or {"department_id": request.args.get("dept", type=int), "agent_id": request.args.get("agent", type=int)}
+    if request.method == "POST":
+        form = request.form
+        try:
+            data = routine_form_data(con)
+            with con:
+                if routine:
+                    con.execute(
+                        "UPDATE routines SET title = :title, description = :description, department_id = :department_id,"
+                        " agent_id = :agent_id, priority = :priority, difficulty = :difficulty, start_time = :start_time,"
+                        " days = :days, mode = :mode, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
+                        {**data, "id": routine_id})
+                    rid = routine_id
+                else:
+                    rid = con.execute(
+                        "INSERT INTO routines (title, description, department_id, agent_id, priority, difficulty,"
+                        " start_time, days, mode, created_by) VALUES (:title, :description, :department_id, :agent_id,"
+                        " :priority, :difficulty, :start_time, :days, :mode, :uid)",
+                        {**data, "uid": g.user["id"]}).lastrowid
+                s.audit(con, g.user["id"], "routine_updated" if routine else "routine_created", "routine", rid,
+                        {"title": data["title"], "days": data["days"], "time": data["start_time"], "mode": data["mode"]})
+            flash("Tugas rutin disimpan.", "success")
+            return redirect(url_for("routines_page"))
+        except ValueError as exc:
+            flash(str(exc), "error")
+    depts, agents = task_form_choices(con)
+    if request.method == "POST":
+        selected_days = {int(d) for d in request.form.getlist("days") if d.isdigit()}
+    else:
+        selected_days = set(scheduler.parse_days(routine["days"])) if routine else {0, 1, 2, 3, 4}
+    return render_template("routine_form.html", routine=routine, form=form, depts=depts, agents=agents,
+                           selected_days=selected_days)
+
+
+@app.post("/routines/<int:routine_id>/toggle")
+@owner_required
+def routine_toggle(routine_id):
+    with get_db() as con:
+        routine = load_routine(con, routine_id)
+        new_state = 0 if routine["is_active"] else 1
+        con.execute("UPDATE routines SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (new_state, routine_id))
+        s.audit(con, g.user["id"], "routine_toggled", "routine", routine_id,
+                {"title": routine["title"], "active": bool(new_state)})
+    flash("Tugas rutin diaktifkan." if new_state else "Tugas rutin dijeda.", "success")
+    return redirect(url_for("routines_page"))
+
+
+@app.post("/routines/<int:routine_id>/delete")
+@owner_required
+def routine_delete(routine_id):
+    with get_db() as con:
+        routine = load_routine(con, routine_id)
+        # Tugas yang pernah dibuat tetap ada; hanya tautannya ke jadwal yang dilepas.
+        con.execute("UPDATE tasks SET routine_id = NULL WHERE routine_id = ?", (routine_id,))
+        con.execute("DELETE FROM routines WHERE id = ?", (routine_id,))
+        s.audit(con, g.user["id"], "routine_deleted", "routine", routine_id, {"title": routine["title"]})
+    flash("Tugas rutin dihapus. Tugas yang sudah dibuat tetap tersimpan.", "success")
+    return redirect(url_for("routines_page"))
+
+
+@app.post("/routines/<int:routine_id>/run")
+@owner_required
+def routine_run_now(routine_id):
+    con = get_db()
+    routine = load_routine(con, routine_id)
+    task_id = scheduler.trigger(DATABASE_PATH, con, routine, datetime.now(), g.user["id"], forced=True)
+    flash("Tugas rutin dijalankan sekarang.", "success")
+    return redirect(url_for("task_detail", task_id=task_id))
+
+
+# ---------------------------------------------------------------- notifikasi pop-up
+@app.get("/api/notifications/poll")
+def api_notifications_poll():
+    after = request.args.get("after", 0, type=int)
+    with get_db() as con:
+        rows = con.execute(
+            "SELECT id, title, link FROM notifications WHERE user_id = ? AND is_read = 0 AND id > ?"
+            " ORDER BY id LIMIT 10",
+            (g.user["id"], after),
+        ).fetchall()
+        unread = con.execute("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0",
+                             (g.user["id"],)).fetchone()[0]
+    return jsonify({"items": [dict(r) for r in rows], "unread": unread})
+
+
+@app.get("/sw.js")
+def service_worker():
+    """Service worker (dari asal yang sama) agar pop-up notifikasi juga tampil di Android."""
+    resp = app.send_static_file("js/sw.js")
+    resp.headers["Content-Type"] = "application/javascript"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
 
 
 @app.post("/tasks/<int:task_id>/status")
@@ -1568,6 +1685,7 @@ def startup_cost_check():
 
 if not os.getenv("OFFICE_SKIP_STARTUP_CHECK"):
     startup_cost_check()
+    scheduler.start_loop(DATABASE_PATH)   # tugas rutin terjadwal
 
 
 @app.get("/favicon.ico")
