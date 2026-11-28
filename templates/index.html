@@ -1,0 +1,228 @@
+﻿<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Virtual AI Office V2</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101827;
+      --panel: #192538;
+      --border: #34465e;
+      --text: #f1f5f9;
+      --muted: #a5b4c8;
+      --green: #6ee7b7;
+      --blue: #93c5fd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", sans-serif;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border);
+      background: #141f30;
+    }
+    h1 { font-size: 21px; margin: 0; }
+    h2 { font-size: 17px; margin: 0 0 12px; }
+    p { line-height: 1.6; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .badge {
+      border: 1px solid #276749;
+      color: var(--green);
+      background: #15362f;
+      border-radius: 20px;
+      padding: 7px 11px;
+      font-size: 12px;
+    }
+    main { max-width: 1200px; padding: 24px; margin: auto; }
+    .welcome { margin-bottom: 22px; }
+    .welcome h2 { font-size: 23px; margin-bottom: 6px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .panel {
+      min-width: 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .manager {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .avatar {
+      width: 64px;
+      height: 64px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      border: 2px solid #6386b5;
+      border-radius: 12px;
+      background: #263c59;
+      font-size: 30px;
+    }
+    .agent-name { font-weight: 700; margin-bottom: 5px; }
+    .agent-role { color: var(--muted); font-size: 13px; }
+    .status { color: var(--green); font-size: 12px; margin-top: 10px; }
+    .qa { color: var(--blue); }
+    .workspace { margin-top: 18px; }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 100px;
+      resize: vertical;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+      margin-top: 8px;
+      background: #101827;
+      color: var(--text);
+      font: inherit;
+    }
+    button {
+      margin-top: 12px;
+      padding: 10px 15px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--blue);
+      color: #142338;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #message { margin-top: 12px; color: var(--green); font-size: 13px; }
+    footer { padding: 22px; text-align: center; color: var(--muted); font-size: 12px; }
+    @media (max-width: 760px) {
+      main { padding: 16px; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 480px) {
+      .grid { grid-template-columns: 1fr; }
+      .manager { align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  
+<header>
+  <h1>🏢 Virtual AI Office <span class="muted">V2</span></h1>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+    <a href="{{ url_for('approvals') }}"
+       style="color:#93c5fd;text-decoration:none;font-weight:700;">
+      Persetujuan
+    </a>
+    <span class="badge">● Pengembangan Lokal</span>
+  </div>
+</header>
+
+
+  <main>
+    <section class="welcome">
+      <h2>Selamat datang di kantor virtual Anda.</h2>
+      <p class="muted">Satu ruang kerja untuk mengatur agen, menyusun rencana, meninjau hasil, dan mengelola persetujuan.</p>
+    </section>
+
+    <section class="grid" aria-label="Daftar agen">
+      <article class="panel manager">
+        <div class="avatar" aria-hidden="true">👩‍💼</div>
+        <div>
+          <div class="agent-name">Zahra — AI Manager</div>
+          <div class="agent-role">Koordinator tugas dan sekretaris eksekutif</div>
+          <div class="status">● Demo antarmuka — AI belum terhubung</div>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">🧪</div>
+        <div class="agent-name">Anton</div>
+        <div class="agent-role">QA Reviewer</div>
+        <div class="status qa">● Menunggu tugas pengujian</div>
+      </article>
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">💻</div>
+        <div class="agent-name">Software Engineer</div>
+        <div class="agent-role">Pengembangan aplikasi</div>
+        <div class="status">● Menunggu tugas</div>
+      </article>
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">📊</div>
+        <div class="agent-name">Data Analyst</div>
+        <div class="agent-role">Analisis data dan laporan</div>
+        <div class="status">● Menunggu tugas</div>
+      </article>
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">🔎</div>
+        <div class="agent-name">Research Analyst</div>
+        <div class="agent-role">Riset dan pengumpulan informasi</div>
+        <div class="status">● Menunggu tugas</div>
+      </article>
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">🗂️</div>
+        <div class="agent-name">Virtual Assistant</div>
+        <div class="agent-role">Administrasi dan pengelolaan tugas</div>
+        <div class="status">● Menunggu tugas</div>
+      </article>
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">✍️</div>
+        <div class="agent-name">Content Creator</div>
+        <div class="agent-role">Konten dan komunikasi</div>
+        <div class="status">● Menunggu tugas</div>
+      </article>
+      <article class="panel">
+        <div class="avatar" aria-hidden="true">📄</div>
+        <div class="agent-name">Document Specialist</div>
+        <div class="agent-role">Dokumen dan format laporan</div>
+        <div class="status">● Menunggu tugas</div>
+      </article>
+    </section>
+
+    <section class="panel workspace">
+      <h2>Ruang Kerja Owner</h2>
+      <p class="muted">Masukkan tugas untuk mencoba formulir simulasi lokal.</p>
+      <form id="task-form">
+        <label for="task">Deskripsi tugas</label>
+        <textarea id="task" required maxlength="2000" placeholder="Contoh: Buat rancangan dashboard penjualan..."></textarea>
+        <button type="submit">Buat Rencana Simulasi</button>
+      </form>
+      <div id="message" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer>Virtual AI Office V2 · Fondasi antarmuka lokal</footer>
+  <script>
+    document.getElementById("task-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      const task = document.getElementById("task").value.trim();
+      const message = document.getElementById("message");
+      message.textContent = task
+        ? "Simulasi diterima. Integrasi perencanaan Zahra akan dibuat pada tahap berikutnya."
+        : "Silakan isi deskripsi tugas.";
+    });
+  </script>
+  
+<div style="margin: 24px 0; text-align: right;">
+    <form method="POST" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit"
+                style="padding: 10px 18px; border-radius: 8px; cursor: pointer;">
+            Logout / Keluar
+        </button>
+    </form>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, task_status, agent_status, avatar, activity_list, dept_dot with context %}
+{% block title %}Beranda{% endblock %}
+{% block heading %}
+  <h1>{{ greeting }}, {{ current_user.username }} 👋</h1>
+  <p>Berikut ringkasan kondisi Virtual AI Office hari ini.</p>
+{% endblock %}
+{% block content %}
+<section class="kpis" aria-label="Ringkasan">
+  <a class="kpi" href="{{ url_for('agents_page') }}">
+    <span class="kpi-ic c-green">{{ icon('activity') }}</span>
+    <span><small>Sistem</small><strong>Normal</strong><em>{{ kpi.active_agents }} agen aktif</em></span>{{ icon('chevron', 'go') }}
+  </a>
+  <a class="kpi" href="{{ url_for('tasks_page', tab='active') }}">
+    <span class="kpi-ic c-blue">{{ icon('tasks') }}</span>
+    <span><small>Tugas Aktif</small><strong>{{ kpi.active }}</strong><em>dari {{ kpi.total }} total</em></span>{{ icon('chevron', 'go') }}
+  </a>
+  <a class="kpi" href="{{ url_for('approvals') }}">
+    <span class="kpi-ic c-amber">{{ icon('shield') }}</span>
+    <span><small>Menunggu Persetujuan</small><strong>{{ kpi.pending_approvals }}</strong><em>{{ 'perlu perhatian' if kpi.pending_approvals else 'tidak ada' }}</em></span>{{ icon('chevron', 'go') }}
+  </a>
+  <a class="kpi" href="{{ url_for('tasks_page', tab='failed') }}">
+    <span class="kpi-ic c-red">{{ icon('x') }}</span>
+    <span><small>Tugas Gagal</small><strong>{{ kpi.failed }}</strong><em>{{ 'perlu ditinjau' if kpi.failed else 'tidak ada' }}</em></span>{{ icon('chevron', 'go') }}
+  </a>
+  <a class="kpi" href="{{ url_for('settings') }}#backup">
+    <span class="kpi-ic c-violet">{{ icon('refresh') }}</span>
+    <span><small>Backup Database</small>
+      {% if kpi.backup_time %}<strong>Tersedia</strong><em>Terakhir: {{ kpi.backup_time.strftime('%d/%m/%Y %H:%M') }}</em>
+      {% else %}<strong>Belum ada</strong><em>buat di Pengaturan</em>{% endif %}</span>{{ icon('chevron', 'go') }}
+  </a>
+</section>
+
+<section class="dash-grid">
+  <div class="card map-card">
+    <div class="map-head">
+      <h2>Kantor Virtual</h2>
+      <a class="link" href="{{ url_for('office') }}">Buka layar penuh {{ icon('expand') }}</a>
+    </div>
+    <div class="office-map" data-office-map data-drawer="room-drawer" aria-label="Peta kantor isometrik. Pilih ruangan untuk melihat detail."></div>
+  </div>
+
+  <aside class="side-col">
+    <div class="card">
+      <h2>Aktivitas Terbaru</h2>
+      {{ activity_list(activities) }}
+    </div>
+    <div class="card">
+      <h2>Agen Aktif per Departemen</h2>
+      {% if dept_rank %}
+      <ul class="rank">
+        {% for (name, color), members in dept_rank %}
+        <li>{{ dept_dot(name, color) }}<b>{{ members|length }}</b></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="empty">Belum ada agen aktif.</p>{% endif %}
+      <a class="link" href="{{ url_for('agents_page') }}">Lihat semua {{ icon('arrow') }}</a>
+    </div>
+  </aside>
+</section>
+
+<section class="dash-bottom">
+  <div class="card">
+    <h2>Detail Agen</h2>
+    {% if focus %}
+    <div class="agent-head">
+      {{ avatar(focus.name, focus.dept_color, 'lg') }}
+      <div><strong>{{ focus.name }}</strong><small>{{ focus.title or 'Agen' }} · {{ focus.dept_name }}</small>{{ agent_status(focus.status) }}</div>
+    </div>
+    <div class="subcard">
+      {% set cur = focus_detail.current %}
+      <small>Tugas saat ini</small>
+      {% if cur %}
+        <p><a href="{{ url_for('task_detail', task_id=cur.id) }}">{{ cur.title }}</a></p>
+        <div class="progress-row"><progress max="100" value="{{ cur.progress }}">{{ cur.progress }}%</progress><span>{{ cur.progress }}%</span></div>
+        <small>Mulai {{ cur.started_at|dt if cur.started_at else '-' }}{% if cur.deadline %} · Deadline {{ cur.deadline|local_dt }}{% endif %}</small>
+      {% else %}<p class="muted">Tidak ada tugas berjalan.</p>{% endif %}
+    </div>
+    <dl class="kv">
+      <dt>Antrean tugas</dt><dd>{{ focus_detail.queued }} tugas</dd>
+      <dt>Selesai hari ini</dt><dd>{{ focus_detail.done_today }} tugas</dd>
+    </dl>
+    <a class="btn ghost block" href="{{ url_for('agent_detail', agent_id=focus.id) }}">Lihat detail agen {{ icon('arrow') }}</a>
+    {% else %}
+      <p class="empty">{{ 'Belum ada agen.' if is_owner else 'Akun Anda belum terhubung ke profil agen. Minta Owner menghubungkannya.' }}</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Antrean Tugas</h2>
+      {% if is_owner %}<a class="btn sm" href="{{ url_for('task_new') }}">{{ icon('plus') }}Tugas</a>{% endif %}</div>
+    {% if queue %}
+    <div class="tabs" role="tablist" data-filter-tabs="queue-table">
+      <button type="button" role="tab" class="on" data-filter="">Semua</button>
+      <button type="button" role="tab" data-filter="in_progress queued">Aktif</button>
+      <button type="button" role="tab" data-filter="waiting_approval">Menunggu</button>
+      <button type="button" role="tab" data-filter="failed">Gagal</button>
+    </div>
+    <div class="table-wrap">
+    <table class="table" id="queue-table">
+      <thead><tr><th>Nama Tugas</th><th>Departemen</th><th>Status</th><th>Deadline</th></tr></thead>
+      <tbody>
+      {% for t in queue %}
+        <tr data-status="{{ t.status }}">
+          <td><a href="{{ url_for('task_detail', task_id=t.id) }}">{{ t.title }}</a></td>
+          <td>{{ dept_dot(t.dept_name, t.dept_color) }}</td>
+          <td>{{ task_status(t.status) }}</td>
+          <td>{{ t.deadline|local_dt }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+      <p class="empty">Belum ada tugas.{% if is_owner %} <a href="{{ url_for('task_new') }}">Buat tugas pertama</a>.{% endif %}</p>
+    {% endif %}
+    <a class="link" href="{{ url_for('tasks_page') }}">Lihat semua tugas {{ icon('arrow') }}</a>
+  </div>
+</section>
+
+{% include "_room_drawer.html" %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/office.js') }}"></script>{% endblock %}

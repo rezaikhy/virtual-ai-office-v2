@@ -1,0 +1,289 @@
+"""Pengujian end-to-end memakai SALINAN database (database utama tidak disentuh).
+
+Jalankan:  .venv\\Scripts\\python -m unittest discover -s tests -v
+"""
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+TMP = Path(tempfile.mkdtemp(prefix="office_test_"))
+DB = TMP / "test.db"
+shutil.copy(ROOT / "instance" / "office_v2.db", DB)
+os.environ["OFFICE_DB_PATH"] = str(DB)
+
+import migrate  # noqa: E402
+migrate.BACKUP_DIR = TMP / "backups"
+migrate.apply_migrations(DB, make_backup=False)
+
+from werkzeug.security import generate_password_hash  # noqa: E402
+import app as office  # noqa: E402
+
+office.BACKUP_DIR = migrate.BACKUP_DIR
+PASSWORD = "uji-password-panjang-123"
+
+con = sqlite3.connect(DB)
+con.execute("PRAGMA foreign_keys = ON")
+OWNER = con.execute("INSERT INTO users (username, password_hash, role) VALUES ('t_owner', ?, 'owner')",
+                    (generate_password_hash(PASSWORD),)).lastrowid
+AGENT_USER = con.execute("INSERT INTO users (username, password_hash, role) VALUES ('t_agent', ?, 'agent')",
+                         (generate_password_hash(PASSWORD),)).lastrowid
+DATA_DEPT = con.execute("SELECT id FROM departments WHERE slug = 'data'").fetchone()[0]
+FIN_DEPT = con.execute("SELECT id FROM departments WHERE slug = 'finance'").fetchone()[0]
+AGENT = con.execute("SELECT id FROM agents WHERE name = 'Data Analyst'").fetchone()[0]
+con.execute("UPDATE agents SET user_id = ? WHERE id = ?", (AGENT_USER, AGENT))
+con.commit()
+con.close()
+
+
+def db():
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        office.app.config["WTF_CSRF_ENABLED"] = False
+        office.limiter.enabled = False
+        self.c = office.app.test_client()
+
+    def login_as(self, user_id):
+        with self.c.session_transaction() as sess:
+            sess["user_id"] = user_id
+
+    def new_task(self, **kw):
+        data = {"title": "Analisis data campaign", "description": "uji", "department_id": DATA_DEPT,
+                "agent_id": AGENT, "priority": "high", "deadline": "2026-12-01T15:00"}
+        data.update(kw)
+        self.login_as(OWNER)
+        r = self.c.post("/tasks/new", data=data)
+        self.assertEqual(r.status_code, 302, r.data[:300])
+        return int(r.headers["Location"].rstrip("/").split("/")[-1])
+
+
+class AuthTests(Base):
+    def test_requires_login(self):
+        self.assertIn("/login", self.c.get("/").headers["Location"])
+        self.assertIn("/login", self.c.get("/tasks").headers["Location"])
+        self.assertEqual(self.c.get("/api/office").status_code, 401)
+        self.assertEqual(self.c.post("/tasks/new", data={}).status_code, 401)
+        self.assertEqual(self.c.get("/api/health").status_code, 200)
+
+    def test_login_logout_and_audit(self):
+        r = self.c.post("/login", data={"username": "t_owner", "password": "salah"})
+        self.assertEqual(r.status_code, 401)
+        r = self.c.post("/login", data={"username": "t_owner", "password": PASSWORD})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self.c.get("/").status_code, 200)
+        self.assertEqual(self.c.post("/logout").status_code, 302)
+        self.assertIn("/login", self.c.get("/").headers["Location"])
+        actions = [r["action"] for r in db().execute(
+            "SELECT action FROM audit_log WHERE actor_id = ? ORDER BY id", (OWNER,))]
+        self.assertIn("login_success", actions)
+        self.assertIn("logout", actions)
+
+    def test_rate_limit(self):
+        office.limiter.enabled = True
+        office.limiter.reset()
+        codes = [self.c.post("/login", data={"username": "x", "password": "y"}).status_code for _ in range(6)]
+        self.assertEqual(codes[-1], 429)
+        office.limiter.reset()
+
+    def test_csrf(self):
+        office.app.config["WTF_CSRF_ENABLED"] = True
+        self.login_as(OWNER)
+        self.assertEqual(self.c.post("/settings/preferences", data={"theme": "dark", "refresh_seconds": 0}).status_code, 400)
+
+    def test_inactive_user_session_dropped(self):
+        c = db()
+        uid = c.execute("INSERT INTO users (username, password_hash, role, is_active) VALUES ('t_off', 'x', 'owner', 0)").lastrowid
+        c.commit()
+        self.login_as(uid)
+        self.assertIn("/login", self.c.get("/").headers["Location"])
+
+    def test_security_headers(self):
+        h = self.c.get("/login").headers
+        self.assertEqual(h["X-Frame-Options"], "DENY")
+        self.assertIn("script-src 'self'", h["Content-Security-Policy"])
+        self.assertEqual(h["X-Content-Type-Options"], "nosniff")
+
+
+class OwnerPages(Base):
+    def test_all_pages_render(self):
+        tid = self.new_task()
+        self.login_as(OWNER)
+        for url in ["/", "/office", "/agents", f"/agents/{AGENT}", "/agents/new", f"/agents/{AGENT}/edit",
+                    f"/departments/{DATA_DEPT}", "/departments/new", f"/departments/{DATA_DEPT}/edit",
+                    "/tasks", "/tasks?tab=failed&q=50%25_x", "/tasks/new", f"/tasks/{tid}", f"/tasks/{tid}/edit",
+                    "/approvals", "/approvals?tab=decided", "/approvals/1", "/reports",
+                    "/reports?from=2026-01-01&to=2026-12-31", "/reports?from=bad", "/notifications", "/settings"]:
+            r = self.c.get(url)
+            self.assertEqual(r.status_code, 200, url)
+        data = self.c.get("/api/office").get_json()
+        self.assertLessEqual({"data", "content", "research", "finance", "software", "freelance",
+                              "meeting", "opportunity", "manager", "lounge"}, {r["slug"] for r in data["rooms"]})
+        data_room = next(r for r in data["rooms"] if r["slug"] == "data")
+        self.assertTrue(any(t["id"] == tid for t in data_room["tasks"]))
+        self.assertEqual(self.c.get("/tasks/999999").status_code, 404)
+
+
+class AgentCrud(Base):
+    def test_agent_lifecycle(self):
+        self.login_as(OWNER)
+        r = self.c.post("/agents/new", data={"name": "Rani", "title": "Agen Data", "department_id": DATA_DEPT})
+        self.assertEqual(r.status_code, 302)
+        aid = int(r.headers["Location"].split("/")[-1])
+        r = self.c.post(f"/agents/{aid}/edit", data={"name": "Rani S", "title": "Agen Data", "department_id": FIN_DEPT})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(db().execute("SELECT department_id FROM agents WHERE id = ?", (aid,)).fetchone()[0], FIN_DEPT)
+        self.c.post(f"/agents/{aid}/toggle")
+        self.assertEqual(db().execute("SELECT is_active FROM agents WHERE id = ?", (aid,)).fetchone()[0], 0)
+        self.c.post(f"/agents/{aid}/toggle")
+        # invalid: departemen fasilitas, akun owner
+        lounge = db().execute("SELECT id FROM departments WHERE slug = 'lounge'").fetchone()[0]
+        self.c.post("/agents/new", data={"name": "X", "department_id": lounge})
+        self.c.post("/agents/new", data={"name": "Y", "department_id": DATA_DEPT, "user_id": OWNER})
+        self.assertIsNone(db().execute("SELECT id FROM agents WHERE name IN ('X', 'Y')").fetchone())
+        # hapus ditolak jika punya tugas
+        tid = self.new_task(agent_id=aid, department_id=FIN_DEPT)
+        self.c.post(f"/agents/{aid}/delete")
+        self.assertIsNotNone(db().execute("SELECT id FROM agents WHERE id = ?", (aid,)).fetchone())
+        r = self.c.post("/agents/new", data={"name": "Sementara", "department_id": DATA_DEPT})
+        tmp = int(r.headers["Location"].split("/")[-1])
+        self.c.post(f"/agents/{tmp}/delete")
+        self.assertIsNone(db().execute("SELECT id FROM agents WHERE id = ?", (tmp,)).fetchone())
+        self.assertTrue(tid)
+
+    def test_department_crud(self):
+        self.login_as(OWNER)
+        r = self.c.post("/departments/new", data={"name": "Legal", "color": "indigo", "kind": "department"})
+        self.assertEqual(r.status_code, 302)
+        did = int(r.headers["Location"].split("/")[-1])
+        self.c.post(f"/departments/{did}/edit", data={"name": "Legal & Compliance", "color": "pink", "kind": "department"})
+        row = db().execute("SELECT name, color, slug FROM departments WHERE id = ?", (did,)).fetchone()
+        self.assertEqual((row["name"], row["color"], row["slug"]), ("Legal & Compliance", "pink", "legal"))
+        self.c.post(f"/departments/{did}/edit", data={"name": "Z", "color": "evil;color", "kind": "department"})
+        self.assertEqual(db().execute("SELECT color FROM departments WHERE id = ?", (did,)).fetchone()[0], "pink")
+        self.assertIn("legal", {r["slug"] for r in self.c.get("/api/office").get_json()["rooms"]})
+
+
+class TaskFlow(Base):
+    def test_validation_and_xss(self):
+        self.login_as(OWNER)
+        fin_agent = db().execute("SELECT id FROM agents WHERE department_id != ? LIMIT 1", (DATA_DEPT,)).fetchone()[0]
+        before = db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+        self.c.post("/tasks/new", data={"title": "x", "department_id": DATA_DEPT, "agent_id": fin_agent, "priority": "high"})
+        self.c.post("/tasks/new", data={"title": "", "department_id": DATA_DEPT, "priority": "high"})
+        self.c.post("/tasks/new", data={"title": "x", "department_id": DATA_DEPT, "priority": "nope"})
+        self.assertEqual(db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0], before)
+        tid = self.new_task(title="<script>alert(1)</script>")
+        html = self.c.get(f"/tasks/{tid}").get_data(as_text=True)
+        self.assertNotIn("<script>alert(1)</script>", html)
+        self.assertIn("&lt;script&gt;", html)
+
+    def test_agent_permissions_and_approval(self):
+        tid = self.new_task()
+        other = self.new_task(agent_id="", title="Tugas lain")
+        # notifikasi ke akun agen
+        self.assertTrue(db().execute("SELECT 1 FROM notifications WHERE user_id = ? AND link = ?",
+                                     (AGENT_USER, f"/tasks/{tid}")).fetchone())
+        self.login_as(AGENT_USER)
+        for url in ["/reports", "/agents/new", f"/tasks/{tid}/edit", f"/departments/{DATA_DEPT}/edit"]:
+            self.assertEqual(self.c.get(url).status_code, 403, url)
+        self.assertEqual(self.c.post("/tasks/new", data={"title": "x"}).status_code, 403)
+        self.assertEqual(self.c.post(f"/agents/{AGENT}/delete").status_code, 403)
+        self.assertEqual(self.c.post("/settings/backup").status_code, 403)
+        self.assertEqual(self.c.get(f"/tasks/{other}").status_code, 404)  # IDOR
+        self.assertEqual(self.c.post(f"/tasks/{other}/status", data={"status": "done"}).status_code, 404)
+        self.assertNotIn("Tugas lain", self.c.get("/tasks").get_data(as_text=True))
+        self.assertEqual(self.c.get(f"/tasks/{tid}").status_code, 200)
+        # transisi tidak sah
+        self.assertEqual(self.c.post(f"/tasks/{tid}/status", data={"status": "done"}).status_code, 403)
+        self.c.post(f"/tasks/{tid}/status", data={"status": "in_progress", "progress": 40})
+        row = db().execute("SELECT status, progress, started_at FROM tasks WHERE id = ?", (tid,)).fetchone()
+        self.assertEqual((row["status"], row["progress"]), ("in_progress", 40))
+        self.assertIsNotNone(row["started_at"])
+        # ajukan persetujuan
+        self.c.post(f"/tasks/{tid}/request-approval", data={"reason": "Butuh akses data pelanggan"})
+        appr = db().execute("SELECT id, status FROM approvals WHERE task_id = ?", (tid,)).fetchone()
+        self.assertEqual(appr["status"], "pending")
+        self.assertTrue(db().execute("SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'approval'", (OWNER,)).fetchone())
+        self.assertEqual(self.c.post(f"/approvals/{appr['id']}/decision", data={"decision": "approved"}).status_code, 403)
+        # owner memutuskan
+        self.login_as(OWNER)
+        self.assertEqual(self.c.post(f"/approvals/{appr['id']}/decision", data={"decision": "maybe"}).status_code, 400)
+        self.c.post(f"/approvals/{appr['id']}/decision", data={"decision": "approved", "note": "Lanjutkan"})
+        a = db().execute("SELECT status, decision_note, decided_by FROM approvals WHERE id = ?", (appr["id"],)).fetchone()
+        self.assertEqual((a["status"], a["decision_note"], a["decided_by"]), ("approved", "Lanjutkan", OWNER))
+        self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid,)).fetchone()[0], "in_progress")
+        # keputusan ulang ditolak
+        self.c.post(f"/approvals/{appr['id']}/decision", data={"decision": "rejected"})
+        self.assertEqual(db().execute("SELECT status FROM approvals WHERE id = ?", (appr["id"],)).fetchone()[0], "approved")
+        n_decisions = db().execute("SELECT COUNT(*) FROM audit_log WHERE action = 'approval_decision' AND entity_id = ?",
+                                   (str(appr["id"]),)).fetchone()[0]
+        self.assertEqual(n_decisions, 1)
+        # agen menyelesaikan
+        self.login_as(AGENT_USER)
+        self.c.post(f"/tasks/{tid}/status", data={"status": "done"})
+        row = db().execute("SELECT status, progress, finished_at FROM tasks WHERE id = ?", (tid,)).fetchone()
+        self.assertEqual((row["status"], row["progress"]), ("done", 100))
+        self.assertIsNotNone(row["finished_at"])
+        self.assertEqual(self.c.get("/").status_code, 200)
+        history = self.c.get(f"/tasks/{tid}").get_data(as_text=True)
+        self.assertIn("Selesai", history)
+
+    def test_rejection_fails_task(self):
+        tid = self.new_task(title="Riset kompetitor")
+        self.c.post(f"/tasks/{tid}/request-approval", data={"reason": "Anggaran riset"})
+        aid = db().execute("SELECT id FROM approvals WHERE task_id = ?", (tid,)).fetchone()[0]
+        self.c.post(f"/approvals/{aid}/decision", data={"decision": "rejected", "note": "Tidak sekarang", "back": "detail"})
+        self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid,)).fetchone()[0], "failed")
+        self.assertIn("Tidak sekarang", self.c.get(f"/approvals/{aid}").get_data(as_text=True))
+
+
+class MiscTests(Base):
+    def test_audit_append_only(self):
+        c = db()
+        try:
+            with self.assertRaises(sqlite3.DatabaseError):
+                c.execute("UPDATE audit_log SET action = 'x' WHERE id = 1")
+            with self.assertRaises(sqlite3.DatabaseError):
+                c.execute("DELETE FROM audit_log WHERE id = 1")
+        finally:
+            c.rollback()
+            c.close()
+
+    def test_notifications_scoped(self):
+        self.new_task(title="Notif")
+        nid = db().execute("SELECT id FROM notifications WHERE user_id = ? ORDER BY id DESC", (AGENT_USER,)).fetchone()[0]
+        self.login_as(OWNER)
+        self.assertEqual(self.c.post(f"/notifications/{nid}/read").status_code, 404)
+        self.login_as(AGENT_USER)
+        r = self.c.post(f"/notifications/{nid}/read", data={"open": "1"})
+        self.assertTrue(r.headers["Location"].startswith("/tasks/"))
+        self.assertEqual(db().execute("SELECT is_read FROM notifications WHERE id = ?", (nid,)).fetchone()[0], 1)
+        self.c.post("/notifications/read-all")
+        self.assertEqual(db().execute("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0", (AGENT_USER,)).fetchone()[0], 0)
+
+    def test_settings(self):
+        self.login_as(AGENT_USER)
+        self.c.post("/settings/preferences", data={"theme": "dark", "refresh_seconds": 30})
+        self.assertIn('data-theme="dark"', self.c.get("/settings").get_data(as_text=True))
+        self.assertEqual(self.c.post("/settings/preferences", data={"theme": "neon", "refresh_seconds": 1}).status_code, 400)
+        self.c.post("/settings/password", data={"current_password": "salah", "new_password": "x" * 12, "confirm_password": "x" * 12})
+        self.c.post("/settings/password", data={"current_password": PASSWORD, "new_password": "short", "confirm_password": "short"})
+        self.assertFalse(db().execute("SELECT 1 FROM audit_log WHERE action = 'password_changed' AND actor_id = ?", (AGENT_USER,)).fetchone())
+        self.login_as(OWNER)
+        self.c.post("/settings/backup")
+        self.assertTrue(list(migrate.BACKUP_DIR.glob("*_manual_*.db")))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, agent_status, task_status, avatar, activity_list, priority with context %}
+{% block title %}{{ dept.name }}{% endblock %}
+{% block heading %}<h1>{{ dept.name }}</h1><p><a href="{{ url_for('agents_page') }}">Departemen</a> / Detail</p>{% endblock %}
+{% block content %}
+<div class="card dept-hero c-{{ dept.color }}">
+  <div>
+    <span class="room-chip c-{{ dept.color }}">{{ 'Fasilitas' if dept.kind == 'facility' else 'Departemen' }}</span>
+    <p>{{ dept.description or 'Belum ada deskripsi.' }}</p>
+  </div>
+  <div class="stat-row">
+    <div><b>{{ agents|length }}</b><small>Agen</small></div>
+    <div><b>{{ counts.get('queued', 0) + counts.get('in_progress', 0) + counts.get('waiting_approval', 0) }}</b><small>Tugas aktif</small></div>
+    <div><b>{{ counts.get('done', 0) }}</b><small>Selesai</small></div>
+    <div><b>{{ counts.get('failed', 0) }}</b><small>Gagal</small></div>
+  </div>
+  {% if is_owner %}
+  <div class="actions">
+    <a class="btn ghost" href="{{ url_for('department_edit', dept_id=dept.id) }}">{{ icon('edit') }}Edit</a>
+    {% if dept.kind == 'department' %}
+    <a class="btn ghost" href="{{ url_for('agent_new', dept=dept.id) }}">{{ icon('plus') }}Agen</a>
+    <a class="btn" href="{{ url_for('task_new', dept=dept.id) }}">{{ icon('plus') }}Tugas</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if dept.slug == 'meeting' %}<div class="notice info">Ruang Meeting menampilkan tugas yang sedang dibahas, yaitu tugas yang menunggu keputusan Owner. <a href="{{ url_for('approvals') }}">Buka Persetujuan</a>.</div>{% endif %}
+{% if dept.slug == 'lounge' %}<div class="notice info">Lounge menampung agen yang sedang siaga (tidak memiliki tugas berjalan). Lihat di <a href="{{ url_for('office') }}">peta kantor</a>.</div>{% endif %}
+
+<div class="two-col">
+  <div class="card">
+    <h2>Agen</h2>
+    {% if agents %}
+    <ul class="mini-list">
+      {% for a in agents %}
+      <li><a href="{{ url_for('agent_detail', agent_id=a.id) }}">{{ avatar(a.name, dept.color) }}<span><strong>{{ a.name }}</strong><small>{{ a.title }}</small></span></a>{{ agent_status(a.status) }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="empty">Belum ada agen di ruangan ini.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Aktivitas</h2>
+    {{ activity_list(history) }}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Tugas Departemen</h2>
+  {% if tasks %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Tugas</th><th>Agen</th><th>Prioritas</th><th>Status</th><th>Deadline</th></tr></thead>
+    <tbody>{% for t in tasks %}
+      <tr><td><a href="{{ url_for('task_detail', task_id=t.id) }}">{{ t.title }}</a></td><td>{{ t.agent_name or '-' }}</td>
+        <td>{{ priority(t.priority) }}</td><td>{{ task_status(t.status) }}</td><td>{{ t.deadline|local_dt }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="empty">Belum ada tugas{{ ' yang dapat Anda lihat' if not is_owner }}.</p>{% endif %}
+</div>
+{% endblock %}

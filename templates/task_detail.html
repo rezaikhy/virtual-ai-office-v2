@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf, task_status, approval_status, priority, dept_dot, activity_list with context %}
+{% block title %}{{ task.title }}{% endblock %}
+{% block heading %}<h1>{{ task.title }}</h1><p><a href="{{ url_for('tasks_page') }}">Tugas</a> / #{{ task.id }}</p>{% endblock %}
+{% block content %}
+<div class="two-col">
+  <div class="card">
+    <div class="card-head">{{ task_status(task.status) }}
+      {% if is_owner %}<a class="btn ghost sm" href="{{ url_for('task_edit', task_id=task.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div>
+    <p class="pre">{{ task.description or 'Tidak ada deskripsi.' }}</p>
+    <div class="progress-row"><progress max="100" value="{{ task.progress }}">{{ task.progress }}%</progress><span>{{ task.progress }}%</span></div>
+    <dl class="kv">
+      <dt>Departemen</dt><dd><a href="{{ url_for('department_detail', dept_id=task.department_id) }}">{{ dept_dot(task.dept_name, task.dept_color) }}</a></dd>
+      <dt>Agen / PIC</dt><dd>{% if task.agent_id %}<a href="{{ url_for('agent_detail', agent_id=task.agent_id) }}">{{ task.agent_name }}</a>{% else %}Belum ditentukan{% endif %}</dd>
+      <dt>Prioritas</dt><dd>{{ priority(task.priority) }}</dd>
+      <dt>Deadline</dt><dd>{{ task.deadline|local_dt }}</dd>
+      <dt>Dibuat</dt><dd>{{ task.created_at|dt }}{% if task.creator %} oleh {{ task.creator }}{% endif %}</dd>
+      <dt>Mulai</dt><dd>{{ task.started_at|dt }}</dd>
+      <dt>Selesai</dt><dd>{{ task.finished_at|dt }}</dd>
+    </dl>
+  </div>
+
+  <div class="stack">
+    {% if can_work and allowed and task.status != 'waiting_approval' %}
+    <form class="card form" method="post" action="{{ url_for('task_status', task_id=task.id) }}">
+      {{ csrf() }}
+      <h2>Perbarui Status</h2>
+      <div class="form-row">
+        <label>Status
+          <select name="status">
+            {% for k in allowed %}<option value="{{ k }}" {{ 'selected' if k == task.status }}>{{ S.STATUS_LABELS[k] }}</option>{% endfor %}
+          </select></label>
+        <label>Progres (%)
+          <input type="number" name="progress" min="0" max="100" value="{{ task.progress }}"></label>
+      </div>
+      <label>Catatan
+        <input name="note" maxlength="500" placeholder="Opsional"></label>
+      <div class="actions"><button class="btn" type="submit">Simpan status</button></div>
+    </form>
+    {% elif task.status == 'waiting_approval' %}
+    <div class="notice info">Tugas ini menunggu keputusan Owner. {% if is_owner %}<a href="{{ url_for('approvals') }}">Buka Persetujuan</a>.{% endif %}</div>
+    {% endif %}
+
+    {% if can_work and task.status in ('queued', 'in_progress') %}
+    <form class="card form" method="post" action="{{ url_for('task_request_approval', task_id=task.id) }}">
+      {{ csrf() }}
+      <h2>Ajukan Persetujuan Owner</h2>
+      <label>Alasan / yang perlu disetujui <span class="req">*</span>
+        <textarea name="reason" required maxlength="1000" rows="3"></textarea></label>
+      <div class="actions"><button class="btn ghost" type="submit">{{ icon('shield') }}Kirim permintaan</button></div>
+    </form>
+    {% endif %}
+
+    {% if approvals %}
+    <div class="card">
+      <h2>Persetujuan Terkait</h2>
+      <ul class="mini-list">
+        {% for a in approvals %}
+        <li><a href="{{ url_for('approval_detail', approval_id=a.id) }}"><span><strong>#{{ a.id }}</strong><small>{{ a.created_at|dt }}</small></span></a>{{ approval_status(a.status) }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Riwayat Perubahan</h2>
+  {{ activity_list(history) }}
+</div>
+{% endblock %}

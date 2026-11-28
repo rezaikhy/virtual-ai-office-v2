@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf, approval_status, activity_list with context %}
+{% block title %}Persetujuan #{{ item.id }}{% endblock %}
+{% block heading %}<h1>{{ item.title }}</h1><p><a href="{{ url_for('approvals') }}">Persetujuan</a> / #{{ item.id }}</p>{% endblock %}
+{% block content %}
+<div class="two-col">
+  <div class="card">
+    <div class="card-head">{{ approval_status(item.status) }}</div>
+    <p class="pre">{{ item.description or '-' }}</p>
+    <dl class="kv">
+      <dt>Diajukan</dt><dd>{{ item.created_at|dt }}{% if item.requested_by_username %} oleh {{ item.requested_by_username }}{% endif %}</dd>
+      <dt>Tugas terkait</dt><dd>{% if item.task_id %}<a href="{{ url_for('task_detail', task_id=item.task_id) }}">{{ item.task_title }}</a>{% else %}-{% endif %}</dd>
+      <dt>Diputuskan</dt><dd>{{ item.decided_at|dt }}{% if item.decided_by_username %} oleh {{ item.decided_by_username }}{% endif %}</dd>
+      <dt>Catatan keputusan</dt><dd>{{ item.decision_note or '-' }}</dd>
+    </dl>
+    {% if is_owner and item.status == 'pending' %}
+    <form class="decision" method="post" action="{{ url_for('approval_decision', approval_id=item.id) }}">
+      {{ csrf() }}<input type="hidden" name="back" value="detail">
+      <label><span class="sr-only">Catatan keputusan</span>
+        <input name="note" maxlength="500" placeholder="Catatan keputusan (opsional)"></label>
+      <button class="btn ok" type="submit" name="decision" value="approved">{{ icon('check') }}Setujui</button>
+      <button class="btn danger" type="submit" name="decision" value="rejected">{{ icon('x') }}Tolak</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Jejak Audit</h2>
+    {{ activity_list(trail, 'Belum ada catatan audit.') }}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk · Virtual AI Office</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body class="center-page login-bg">
+  <main class="card auth-card">
+    <div class="brand dark">
+      <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="44" height="44">
+      <span><strong>Virtual AI Office</strong><small>Your AI Team, Your Productivity</small></span>
+    </div>
+    <h1>Selamat datang</h1>
+    <p class="muted">Masuk untuk mengakses kantor virtual Anda.</p>
+
+    {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+
+    <form class="form" method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Username
+        <input id="username" name="username" type="text" autocomplete="username" maxlength="80" required autofocus></label>
+      <label>Password
+        <input id="password" name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn block" type="submit">Masuk ke Workspace</button>
+    </form>
+    <p class="muted small">Akses lokal Virtual AI Office V2</p>
+  </main>
+</body>
+</html>

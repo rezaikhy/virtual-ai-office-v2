@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}{{ 'Edit Departemen' if dept else 'Tambah Departemen' }}{% endblock %}
+{% block heading %}<h1>{{ 'Edit Departemen' if dept else 'Tambah Departemen' }}</h1><p>Departemen tampil sebagai ruangan di peta kantor.</p>{% endblock %}
+{% block content %}
+<form class="card form" method="post">
+  {{ csrf() }}
+  <label>Nama <span class="req">*</span>
+    <input name="name" required maxlength="60" value="{{ form.name or '' }}"></label>
+  <label>Jenis ruangan
+    <select name="kind">
+      <option value="department" {{ 'selected' if form.kind != 'facility' }}>Departemen (dapat memiliki agen &amp; tugas)</option>
+      <option value="facility" {{ 'selected' if form.kind == 'facility' }}>Fasilitas</option>
+    </select></label>
+  <fieldset class="colors"><legend>Warna ruangan</legend>
+    {% for c in S.COLORS %}
+    <label class="swatch c-{{ c }}"><input type="radio" name="color" value="{{ c }}" {{ 'checked' if (form.color or 'blue') == c }} required><span class="sr-only">{{ c }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <label>Deskripsi / fungsi
+    <textarea name="description" maxlength="500" rows="3">{{ form.description or '' }}</textarea></label>
+  <div class="actions">
+    <button class="btn" type="submit">Simpan</button>
+    <a class="btn ghost" href="{{ url_for('department_detail', dept_id=dept.id) if dept else url_for('agents_page') }}">Batal</a>
+  </div>
+</form>
+{% endblock %}

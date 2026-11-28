@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf with context %}
+{% block title %}{{ 'Edit Agen' if agent else 'Tambah Agen' }}{% endblock %}
+{% block heading %}<h1>{{ 'Edit Agen' if agent else 'Tambah Agen' }}</h1><p>Isi profil agen dan tempatkan di departemen.</p>{% endblock %}
+{% block content %}
+<form class="card form" method="post">
+  {{ csrf() }}
+  <label>Nama agen <span class="req">*</span>
+    <input name="name" required maxlength="80" value="{{ form.name or '' }}"></label>
+  <label>Jabatan / peran
+    <input name="title" maxlength="80" value="{{ form.title or '' }}" placeholder="Contoh: Data Analyst"></label>
+  <label>Departemen <span class="req">*</span>
+    <select name="department_id" required>
+      <option value="">— Pilih —</option>
+      {% set sel = (form.department_id or preset_dept)|string %}
+      {% for d in depts %}<option value="{{ d.id }}" {{ 'selected' if sel == d.id|string }}>{{ d.name }}</option>{% endfor %}
+    </select></label>
+  <label>Akun login Agent (opsional)
+    <select name="user_id">
+      <option value="">— Tidak terhubung —</option>
+      {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if (form.user_id or '')|string == u.id|string }}>{{ u.username }}</option>{% endfor %}
+    </select>
+    <small class="muted">Akun yang terhubung dapat masuk dan memperbarui tugas agen ini.</small></label>
+  <label>Deskripsi
+    <textarea name="description" maxlength="500" rows="3">{{ form.description or '' }}</textarea></label>
+  <div class="actions">
+    <button class="btn" type="submit">Simpan</button>
+    <a class="btn ghost" href="{{ url_for('agent_detail', agent_id=agent.id) if agent else url_for('agents_page') }}">Batal</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon with context %}
+{% block title %}Kantor Virtual{% endblock %}
+{% block heading %}<h1>Kantor Virtual</h1><p>Pilih ruangan untuk melihat agen, tugas, dan aktivitasnya.</p>{% endblock %}
+{% block content %}
+<div class="card map-card big">
+  <div class="map-head">
+    <div class="legend">
+      <span><i class="dot ag-working"></i>Sedang bekerja</span>
+      <span><i class="dot ag-waiting"></i>Menunggu persetujuan</span>
+      <span><i class="dot ag-idle"></i>Siaga (di Lounge)</span>
+    </div>
+    <small class="muted">Diperbarui <span data-map-updated>-</span></small>
+  </div>
+  <div class="office-map" data-office-map data-drawer="room-drawer" aria-label="Peta kantor isometrik. Pilih ruangan untuk melihat detail."></div>
+</div>
+
+<h2 class="section-title">Semua Ruangan</h2>
+<div class="room-grid">
+  {% for d in depts %}
+  <a class="room-card" href="{{ url_for('department_detail', dept_id=d.id) }}">
+    <span class="room-chip c-{{ d.color }}">{{ d.name }}</span>
+    <p>{{ d.description or 'Belum ada deskripsi.' }}</p>
+    <small>{% if d.kind == 'facility' %}Fasilitas{% else %}{{ d.n_agents }} agen aktif{% endif %}</small>
+  </a>
+  {% endfor %}
+</div>
+{% include "_room_drawer.html" %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/office.js') }}"></script>{% endblock %}

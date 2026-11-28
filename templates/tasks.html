@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, task_status, priority, dept_dot with context %}
+{% block title %}Tugas & Antrean{% endblock %}
+{% block heading %}<h1>Tugas &amp; Antrean</h1><p>{{ 'Seluruh tugas kantor.' if is_owner else 'Tugas yang ditugaskan kepada Anda.' }}</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-head">
+    <nav class="tabs" aria-label="Filter status">
+      {% for key, label in [('all','Semua'),('active','Aktif'),('waiting','Menunggu Persetujuan'),('done','Selesai'),('failed','Gagal')] %}
+      <a class="{{ 'on' if tab == key }}" href="{{ url_for('tasks_page', tab=key, q=q or None, dept=dept, agent=agent) }}">{{ label }} ({{ tab_counts[key] }})</a>
+      {% endfor %}
+    </nav>
+    {% if is_owner %}<a class="btn sm" href="{{ url_for('task_new') }}">{{ icon('plus') }}Tugas baru</a>{% endif %}
+  </div>
+
+  <form class="filters" method="get" role="search">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label class="search">{{ icon('search') }}<span class="sr-only">Cari</span>
+      <input type="search" name="q" value="{{ q }}" placeholder="Cari judul atau deskripsi…" maxlength="100"></label>
+    <label><span class="sr-only">Departemen</span>
+      <select name="dept"><option value="">Semua departemen</option>
+        {% for d in depts %}<option value="{{ d.id }}" {{ 'selected' if dept == d.id }}>{{ d.name }}</option>{% endfor %}</select></label>
+    {% if is_owner %}
+    <label><span class="sr-only">Agen</span>
+      <select name="agent"><option value="">Semua agen</option>
+        {% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if agent == a.id }}>{{ a.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+    <button class="btn ghost" type="submit">Terapkan</button>
+  </form>
+
+  {% if tasks %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Nama Tugas</th><th>Departemen</th><th>Agen / PIC</th><th>Prioritas</th><th>Status</th><th>Progres</th><th>Deadline</th></tr></thead>
+    <tbody>
+    {% for t in tasks %}
+      <tr>
+        <td><a href="{{ url_for('task_detail', task_id=t.id) }}">{{ t.title }}</a></td>
+        <td>{{ dept_dot(t.dept_name, t.dept_color) }}</td>
+        <td>{{ t.agent_name or '-' }}</td>
+        <td>{{ priority(t.priority) }}</td>
+        <td>{{ task_status(t.status) }}</td>
+        <td><progress max="100" value="{{ t.progress }}">{{ t.progress }}%</progress></td>
+        <td>{{ t.deadline|local_dt }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="empty">Tidak ada tugas yang cocok dengan filter.</p>
+  {% endif %}
+</div>
+{% endblock %}

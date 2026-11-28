@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}{{ 'Edit Tugas' if task else 'Tugas Baru' }}{% endblock %}
+{% block heading %}<h1>{{ 'Edit Tugas' if task else 'Tugas Baru' }}</h1><p>Tentukan departemen, PIC, prioritas, dan deadline.</p>{% endblock %}
+{% block content %}
+<form class="card form" method="post">
+  {{ csrf() }}
+  <label>Judul tugas <span class="req">*</span>
+    <input name="title" required maxlength="150" value="{{ form.title or '' }}"></label>
+  <label>Deskripsi
+    <textarea name="description" maxlength="2000" rows="4">{{ form.description or '' }}</textarea></label>
+  <div class="form-row">
+    <label>Departemen <span class="req">*</span>
+      <select name="department_id" required data-dept-select>
+        <option value="">— Pilih —</option>
+        {% for d in depts %}<option value="{{ d.id }}" {{ 'selected' if (form.department_id or '')|string == d.id|string }}>{{ d.name }}</option>{% endfor %}
+      </select></label>
+    <label>Agen / PIC
+      <select name="agent_id" data-agent-select>
+        <option value="">— Belum ditentukan —</option>
+        {% for a in agents %}<option value="{{ a.id }}" data-dept="{{ a.department_id }}" {{ 'selected' if (form.agent_id or '')|string == a.id|string }}>{{ a.name }} ({{ a.dept_name }})</option>{% endfor %}
+      </select></label>
+  </div>
+  <div class="form-row">
+    <label>Prioritas
+      <select name="priority">
+        {% for k, v in S.PRIORITY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if (form.priority or 'medium') == k }}>{{ v }}</option>{% endfor %}
+      </select></label>
+    <label>Deadline
+      <input type="datetime-local" name="deadline" value="{{ form.deadline or '' }}"></label>
+  </div>
+  <div class="actions">
+    <button class="btn" type="submit">Simpan</button>
+    <a class="btn ghost" href="{{ url_for('task_detail', task_id=task.id) if task else url_for('tasks_page') }}">Batal</a>
+  </div>
+</form>
+{% endblock %}

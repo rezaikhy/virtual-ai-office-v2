@@ -1,0 +1,42 @@
+{% macro icon(name, cls="") -%}
+<svg class="ic {{ cls }}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro task_status(status) -%}
+<span class="badge st-{{ status }}"><i></i>{{ S.STATUS_LABELS.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro agent_status(status) -%}
+<span class="badge ag-{{ status }}"><i></i>{{ S.AGENT_STATUS_LABELS.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro approval_status(status) -%}
+<span class="badge ap-{{ status }}"><i></i>{{ S.APPROVAL_LABELS.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro priority(p) -%}
+<span class="prio prio-{{ p }}">{{ S.PRIORITY_LABELS.get(p, p) }}</span>
+{%- endmacro %}
+
+{% macro avatar(name, color="blue", size="") -%}
+<span class="avatar c-{{ color }} {{ size }}" aria-hidden="true">{{ S.initials(name) }}</span>
+{%- endmacro %}
+
+{% macro dept_dot(name, color) -%}
+<span class="dept"><i class="dot c-{{ color }}"></i>{{ name }}</span>
+{%- endmacro %}
+
+{% macro activity_list(items, empty="Belum ada aktivitas.") -%}
+{% if items %}
+<ul class="activity">
+  {% for a in items %}
+  <li>
+    <span class="act-ic k-{{ a.kind }}">{{ icon({'task':'tasks','status':'refresh','approval':'shield','decision':'check','agent':'users','backup':'refresh','security':'shield','failed':'x'}.get(a.kind, 'activity')) }}</span>
+    <div><p>{{ a.text }}</p><small>{{ a.when }}{% if a.actor %} · {{ a.actor }}{% endif %}</small></div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="empty">{{ empty }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}

@@ -1,0 +1,19 @@
+{% from "_macros.html" import icon with context %}
+<div class="drawer" id="room-drawer" role="dialog" aria-modal="true" aria-labelledby="room-drawer-title" hidden>
+  <div class="drawer-panel">
+    <header>
+      <span class="room-chip" data-room-chip></span>
+      <h2 id="room-drawer-title" data-room-name></h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">{{ icon('close') }}</button>
+    </header>
+    <p class="muted" data-room-desc></p>
+    <h3>Agen di ruangan</h3>
+    <ul class="mini-list" data-room-agents></ul>
+    <h3>Tugas aktif <span class="muted" data-room-taskcount></span></h3>
+    <ul class="mini-list" data-room-tasks></ul>
+    <div data-room-extra></div>
+    <footer>
+      <a class="btn" data-room-link href="#">Buka detail ruangan {{ icon('arrow') }}</a>
+    </footer>
+  </div>
+</div>

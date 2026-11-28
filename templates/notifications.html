@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf with context %}
+{% block title %}Notifikasi{% endblock %}
+{% block heading %}<h1>Notifikasi</h1><p>Pemberitahuan tugas, persetujuan, dan aktivitas penting.</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-head">
+    <h2>{{ unread_count }} belum dibaca</h2>
+    {% if unread_count %}
+    <form method="post" action="{{ url_for('notifications_read_all') }}">{{ csrf() }}
+      <button class="btn ghost sm" type="submit">{{ icon('check') }}Tandai semua dibaca</button></form>
+    {% endif %}
+  </div>
+  {% if items %}
+  <ul class="notif-list">
+    {% for n in items %}
+    <li class="{{ 'unread' if not n.is_read }}">
+      <span class="act-ic k-{{ n.kind }}">{{ icon({'task':'tasks','approval':'shield'}.get(n.kind, 'bell')) }}</span>
+      <div><p>{{ n.title }}</p><small>{{ n.created_at|dt }} · {{ 'Belum dibaca' if not n.is_read else 'Sudah dibaca' }}</small></div>
+      <form method="post" action="{{ url_for('notification_read', notif_id=n.id) }}">{{ csrf() }}
+        {% if n.link %}<button class="btn ghost sm" type="submit" name="open" value="1">Buka</button>{% endif %}
+        {% if not n.is_read %}<button class="btn ghost sm" type="submit">Tandai dibaca</button>{% endif %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="empty">Belum ada notifikasi.</p>{% endif %}
+</div>
+{% endblock %}

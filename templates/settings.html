@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf with context %}
+{% block title %}Pengaturan{% endblock %}
+{% block heading %}<h1>Pengaturan</h1><p>Profil, keamanan akun, tampilan, dan backup.</p>{% endblock %}
+{% block content %}
+<div class="two-col">
+  <div class="card">
+    <h2>Profil</h2>
+    <dl class="kv">
+      <dt>Username</dt><dd>{{ current_user.username }}</dd>
+      <dt>Role</dt><dd>{{ 'Owner' if is_owner else 'Agent' }}</dd>
+      {% if agent %}<dt>Profil agen</dt><dd><a href="{{ url_for('agent_detail', agent_id=agent.id) }}">{{ agent.name }}</a> · {{ agent.dept }}</dd>{% endif %}
+    </dl>
+    <form class="form" method="post" action="{{ url_for('settings_password') }}">
+      {{ csrf() }}
+      <h3>Ubah password</h3>
+      <label>Password saat ini<input type="password" name="current_password" autocomplete="current-password" required></label>
+      <label>Password baru (min. 12 karakter)<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <label>Ulangi password baru<input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <div class="actions"><button class="btn" type="submit">Ubah password</button></div>
+    </form>
+  </div>
+
+  <div class="stack">
+    <form class="card form" method="post" action="{{ url_for('settings_preferences') }}">
+      {{ csrf() }}
+      <h2>Preferensi Tampilan</h2>
+      <label>Tema
+        <select name="theme">
+          <option value="light" {{ 'selected' if prefs.theme == 'light' }}>Terang</option>
+          <option value="dark" {{ 'selected' if prefs.theme == 'dark' }}>Gelap</option>
+        </select></label>
+      <label>Perbarui peta kantor otomatis
+        <select name="refresh_seconds">
+          {% for v, l in [(0,'Mati'),(30,'Setiap 30 detik'),(60,'Setiap 1 menit'),(300,'Setiap 5 menit')] %}
+          <option value="{{ v }}" {{ 'selected' if prefs.refresh_seconds == v }}>{{ l }}</option>
+          {% endfor %}
+        </select></label>
+      <div class="actions"><button class="btn" type="submit">Simpan preferensi</button></div>
+    </form>
+
+    {% if is_owner %}
+    <div class="card" id="backup">
+      <div class="card-head"><h2>Backup Database</h2>
+        <form method="post" action="{{ url_for('settings_backup') }}">{{ csrf() }}
+          <button class="btn sm" type="submit">{{ icon('database') }}Backup sekarang</button></form></div>
+      <p class="muted small">Salinan disimpan di folder <code>backups/</code> proyek ini.</p>
+      {% if backups %}
+      <ul class="mini-list">{% for b in backups %}<li><span><strong>{{ b.name }}</strong><small>{{ b.time.strftime('%d/%m/%Y %H:%M') }} · {{ b.size }} KB</small></span></li>{% endfor %}</ul>
+      {% else %}<p class="empty">Belum ada backup.</p>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

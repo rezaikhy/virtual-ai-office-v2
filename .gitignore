@@ -1,0 +1,18 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+instance/*.db
+instance/*.sqlite
+instance/*.sqlite3
+.pytest_cache/
+.coverage
+htmlcov/
+backups/
+# file cadangan lama (salinannya ada di backups/ lokal)
+*.backup
+*.pre-approvals
+*.pre-auth
+virtual-ai-office-v2-source.zip

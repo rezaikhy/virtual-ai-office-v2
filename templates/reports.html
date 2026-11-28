@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, dept_dot, activity_list with context %}
+{% block title %}Laporan{% endblock %}
+{% block heading %}<h1>Laporan Produktivitas</h1><p>Periode {{ start.strftime('%d/%m/%Y') }} – {{ end.strftime('%d/%m/%Y') }}</p>{% endblock %}
+{% block content %}
+<form class="card filters" method="get">
+  <label>Dari <input type="date" name="from" value="{{ start.isoformat() }}" required></label>
+  <label>Sampai <input type="date" name="to" value="{{ end.isoformat() }}" required></label>
+  <button class="btn" type="submit">Tampilkan</button>
+</form>
+
+<section class="kpis small">
+  <div class="kpi"><span class="kpi-ic c-blue">{{ icon('tasks') }}</span><span><small>Tugas dibuat</small><strong>{{ totals.created }}</strong></span></div>
+  <div class="kpi"><span class="kpi-ic c-green">{{ icon('check') }}</span><span><small>Selesai</small><strong>{{ totals.done }}</strong></span></div>
+  <div class="kpi"><span class="kpi-ic c-red">{{ icon('x') }}</span><span><small>Gagal</small><strong>{{ totals.failed }}</strong></span></div>
+  <div class="kpi"><span class="kpi-ic c-violet">{{ icon('chart') }}</span><span><small>Tingkat keberhasilan</small><strong>{{ rate ~ '%' if rate is not none else '-' }}</strong></span></div>
+  <div class="kpi"><span class="kpi-ic c-amber">{{ icon('shield') }}</span><span><small>Keputusan persetujuan</small><strong>{{ totals.decisions }}</strong></span></div>
+</section>
+
+<div class="two-col">
+  <div class="card">
+    <h2>Produktivitas Departemen</h2>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Departemen</th><th>Dibuat</th><th>Selesai</th><th>Gagal</th><th>Aktif kini</th><th class="w-bar">Selesai (relatif)</th></tr></thead>
+      <tbody>{% for r in by_dept %}
+        <tr><td>{{ dept_dot(r.name, r.color) }}</td><td>{{ r.created or 0 }}</td><td>{{ r.done or 0 }}</td><td>{{ r.failed or 0 }}</td><td>{{ r.active or 0 }}</td>
+          <td><meter min="0" max="{{ max_dept }}" value="{{ r.done or 0 }}">{{ r.done or 0 }}</meter></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <h2>Penyelesaian Harian</h2>
+    {% if daily %}
+    <ul class="bars">
+      {% for r in daily %}
+      <li><span>{{ r.day[8:10] }}/{{ r.day[5:7] }}</span>
+        <meter min="0" max="{{ max_daily }}" value="{{ r.done }}" title="{{ r.done }} selesai">{{ r.done }}</meter>
+        <b>{{ r.done }} selesai{% if r.failed %} · {{ r.failed }} gagal{% endif %}</b></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="empty">Belum ada tugas yang selesai atau gagal pada periode ini.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Aktivitas Agen</h2>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Agen</th><th>Departemen</th><th>Selesai</th><th>Gagal</th><th>Aktif kini</th></tr></thead>
+    <tbody>{% for r in by_agent %}
+      <tr><td><a href="{{ url_for('agent_detail', agent_id=r.id) }}">{{ r.name }}</a></td><td>{{ r.dept_name }}</td><td>{{ r.done or 0 }}</td><td>{{ r.failed or 0 }}</td><td>{{ r.active or 0 }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="card">
+  <h2>Riwayat Operasional</h2>
+  {{ activity_list(log, 'Tidak ada aktivitas pada periode ini.') }}
+</div>
+{% endblock %}

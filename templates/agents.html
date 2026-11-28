@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, agent_status, avatar, dept_dot with context %}
+{% block title %}Agen & Departemen{% endblock %}
+{% block heading %}<h1>Agen &amp; Departemen</h1><p>Profil agen, penempatan, dan beban kerja tiap departemen.</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-head">
+    <h2>Departemen &amp; Ruangan</h2>
+    {% if is_owner %}<a class="btn sm" href="{{ url_for('department_new') }}">{{ icon('plus') }}Departemen</a>{% endif %}
+  </div>
+  <div class="room-grid">
+    {% for d in depts %}
+    <a class="room-card{{ ' sel' if dept_filter == d.id }}" href="{{ url_for('department_detail', dept_id=d.id) }}">
+      <span class="room-chip c-{{ d.color }}">{{ d.name }}</span>
+      <small>{% if d.kind == 'facility' %}Fasilitas kantor{% else %}{{ d.n_agents }} agen · {{ d.n_active }} tugas aktif{% endif %}</small>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2>Daftar Agen {% if dept_filter %}<a class="link small" href="{{ url_for('agents_page') }}">(tampilkan semua)</a>{% endif %}</h2>
+    {% if is_owner %}<a class="btn sm" href="{{ url_for('agent_new', dept=dept_filter) }}">{{ icon('plus') }}Agen</a>{% endif %}
+  </div>
+  <p class="muted small">Agen adalah profil kerja di kantor virtual. Integrasi model AI/API belum tersedia — status berasal dari tugas yang tercatat.</p>
+  {% if agents %}
+  <div class="agent-grid">
+    {% for a in agents %}
+    <a class="agent-card{{ ' off' if not a.is_active }}" href="{{ url_for('agent_detail', agent_id=a.id) }}">
+      {{ avatar(a.name, a.dept_color) }}
+      <span><strong>{{ a.name }}</strong><small>{{ a.title or 'Agen' }}</small>{{ dept_dot(a.dept_name, a.dept_color) }}</span>
+      {{ agent_status(a.status) }}
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}<p class="empty">Belum ada agen.</p>{% endif %}
+</div>
+{% endblock %}

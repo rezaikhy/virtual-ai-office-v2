@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="{{ prefs.theme }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ code }} · Virtual AI Office</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body class="center-page">
+  <main class="card auth-card">
+    <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="" width="48" height="48">
+    <h1>{{ code }}</h1>
+    <p>{{ message }}</p>
+    <a class="btn" href="{{ url_for('index') }}">Kembali ke Beranda</a>
+  </main>
+</body>
+</html>
