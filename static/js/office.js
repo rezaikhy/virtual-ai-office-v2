@@ -74,6 +74,146 @@
     return { g: f, x: sx, y: sy - 50 };
   }
 
+  // ---------- rutinitas agen tanpa tugas (animasi lokal, tanpa AI/kuota) ----------
+  // Agen siaga bergantian: duduk di meja kantornya -> jalan lewat lorong ke Lounge ->
+  // mondar-mandir & ngobrol -> kadang kembali ke meja. Status tetap dari database.
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const SPEED = 2.4;                 // unit lantai per detik
+  const walkers = new Map();         // id agen -> keadaan pejalan (bertahan antar-refresh peta)
+  let seats = {};                    // id agen -> {x, y, rect} posisi berdiri di meja
+  let loungeSpots = [];              // titik berdiri di Lounge (koordinat lantai)
+  let loungeRect = null;
+  let walkLayer = null;
+  let loopRunning = false;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  function freeSpot(except) {
+    const used = new Set([...walkers.values()].map((w) => w.spot).filter((s) => s != null && s !== except));
+    const free = loungeSpots.map((_, i) => i).filter((i) => !used.has(i));
+    const pool = free.length ? free : loungeSpots.map((_, i) => i);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  // Rute meja -> Lounge lewat lorong antar-ruangan (garis kelipatan CELL).
+  function routeToLounge(seat, spot) {
+    const target = loungeSpots[spot];
+    if (!seat || !loungeRect) return [target];
+    const [cx, cy, cw, ch] = seat.rect;
+    const [lx, ly, lw] = loungeRect;
+    const loungeTop = ly * CELL + 0.2;
+    if (cy + ch <= ly) {
+      const front = (cy + ch) * CELL;                        // lorong di depan ruangan
+      const lanes = [];
+      for (let k = lx; k <= lx + lw; k++) lanes.push(k * CELL);
+      const lane = lanes.reduce((best, x) => (Math.abs(x - seat.x) < Math.abs(best - seat.x) ? x : best), lanes[0]);
+      return [[seat.x, front], [lane, front], [lane, loungeTop], target];
+    }
+    // ruangan sebaris dengan Lounge: keluar lewat sisi kanan/kiri
+    const side = (cx + cw) * CELL <= lx * CELL ? (cx + cw) * CELL : cx * CELL;
+    return [[side, seat.y], target];
+  }
+
+  function makeWalkerEl(w) {
+    const wrap = el("g", { class: "walker" }, walkLayer);
+    figure(wrap, 0, 0, 0, w.shirt, w.agent);
+    w.el = wrap;
+    w.bubble = null;
+    place(w);
+  }
+
+  function place(w) {
+    const [sx, sy] = P(w.x, w.y, 0);
+    w.el.setAttribute("transform", `translate(${sx.toFixed(1)},${sy.toFixed(1)})`);
+    w.el.classList.toggle("walking", w.path.length > 0);
+  }
+
+  function syncWalkers(idleAgents) {
+    const ids = new Set(idleAgents.map((a) => a.id));
+    for (const id of [...walkers.keys()]) if (!ids.has(id)) walkers.delete(id);
+    idleAgents.forEach((a, i) => {
+      let w = walkers.get(a.id);
+      if (!w) {
+        const seat = seats[a.id];
+        const atDesk = seat && Math.random() < 0.4;
+        w = { agent: a, path: [], spot: null, shirt: PALETTE_SHIRT[i % PALETTE_SHIRT.length] };
+        if (atDesk) {
+          Object.assign(w, { x: seat.x, y: seat.y, state: "desk", until: performance.now() + rand(2, 18) * 1000 });
+        } else {
+          w.spot = freeSpot();
+          const [x, y] = loungeSpots[w.spot] || [0, 0];
+          Object.assign(w, { x, y, state: "lounge", until: performance.now() + rand(4, 30) * 1000 });
+        }
+        walkers.set(a.id, w);
+      }
+      w.agent = a;
+      makeWalkerEl(w);
+    });
+    if (!loopRunning) { loopRunning = true; requestAnimationFrame(tick); }
+  }
+
+  let lastT = performance.now(), lastSort = 0;
+  function tick(now) {
+    const dt = Math.min(0.1, (now - lastT) / 1000);
+    lastT = now;
+    for (const w of walkers.values()) {
+      if (!w.el || !w.el.isConnected) continue;
+      if (w.path.length) {
+        const [tx, ty] = w.path[0];
+        const dx = tx - w.x, dy = ty - w.y, dist = Math.hypot(dx, dy), step = SPEED * dt;
+        if (dist <= step) { w.x = tx; w.y = ty; w.path.shift(); } else { w.x += dx / dist * step; w.y += dy / dist * step; }
+        if (!w.path.length) {
+          w.state = w.state === "toDesk" ? "desk" : "lounge";
+          w.until = now + (w.state === "desk" ? rand(8, 22) : rand(14, 40)) * 1000;
+        }
+        place(w);
+      } else if (now > w.until) {
+        const seat = seats[w.agent.id];
+        if (w.state === "desk") {
+          w.spot = freeSpot();
+          w.path = routeToLounge(seat, w.spot);
+          w.state = "toLounge";
+        } else if (seat && Math.random() < 0.3) {
+          w.path = routeToLounge(seat, w.spot).reverse().slice(1).concat([[seat.x, seat.y]]);
+          w.spot = null;
+          w.state = "toDesk";
+        } else {
+          w.spot = freeSpot(w.spot);
+          w.path = [loungeSpots[w.spot]];
+          w.state = "wander";
+        }
+        place(w);
+      }
+    }
+    if (walkLayer && now - lastSort > 400) {   // yang lebih depan digambar terakhir
+      lastSort = now;
+      [...walkers.values()].filter((w) => w.el && w.el.isConnected)
+        .sort((a, b) => (a.x + a.y) - (b.x + b.y)).forEach((w) => walkLayer.appendChild(w.el));
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Gelembung obrolan ikut bergerak bersama agen yang sedang di Lounge.
+  let walkChatTimer = null;
+  function startWalkChatter() {
+    clearInterval(walkChatTimer);
+    const say = () => {
+      walkers.forEach((w) => { if (w.bubble) { w.bubble.remove(); w.bubble = null; } });
+      const here = [...walkers.values()].filter((w) => w.el && w.el.isConnected && (w.state === "lounge"));
+      here.sort(() => Math.random() - 0.5).slice(0, Math.min(3, here.length)).forEach((w) => {
+        const text = CHATTER[Math.floor(Math.random() * CHATTER.length)];
+        const bw = text.length * 6.4 + 18;
+        const b = el("g", { class: "bubble", "aria-hidden": "true" }, w.el);
+        el("rect", { x: -bw / 2, y: -72, width: bw, height: 21, rx: 10, fill: "#ffffff", stroke: "#d9dfeb" }, b);
+        el("path", { d: "M-4 -51.5 l4 6 l4 -6z", fill: "#ffffff", stroke: "#d9dfeb" }, b);
+        el("text", { x: 0, y: -57.5, "text-anchor": "middle" }, b).textContent = text;
+        w.bubble = b;
+      });
+    };
+    say();
+    walkChatTimer = setInterval(say, 3400);
+  }
+
   // Obrolan santai agen di Lounge: teks tetap di sisi klien, tanpa memanggil AI.
   const CHATTER = [
     "Kopi dulu ☕", "Siap kalau ada tugas!", "Giliranmu main 🎮", "Skor 3–2 nih",
@@ -111,8 +251,9 @@
   }
 
   // Meja agen; agen yang sedang bekerja duduk di mejanya.
-  function desk(g, x, y, agent, accent) {
+  function desk(g, x, y, agent, accent, rect) {
     const off = agent && !agent.is_active;
+    if (agent) seats[agent.id] = { x: x + 1.45, y: y + 2.6, rect };
     box(g, x + 0.9, y + 1.9, 0, 1.1, 1.1, 0.8, off ? "#9aa3b5" : "#5b6478");   // kursi
     box(g, x, y, 0, 2.9, 1.5, 1.2, "#f7f8fb");                                 // meja
     box(g, x + 0.8, y + 0.15, 1.2, 1.4, 0.25, 1.15, "#2b3448");                // monitor
@@ -163,7 +304,9 @@
         if (!blocked.some(([bx, by, bw, bd]) => px > bx && px < bx + bw && py > by && py < by + bd)) spots.push([px, py]);
       }
     }
-    // sebar agen merata di seluruh Lounge, lalu gambar dari belakang ke depan
+    loungeSpots = spots;
+    if (!reduceMotion) return;  // agen siaga digambar sebagai pejalan (lihat syncWalkers)
+    // gerak dikurangi: agen diam tersebar di Lounge
     const n = Math.min(room.agents.length, spots.length);
     const picked = room.agents.slice(0, n).map((a, i) => [a, i, spots[Math.floor(i * spots.length / n)]]);
     picked.sort((p, q) => (p[2][0] + p[2][1]) - (q[2][0] + q[2][1]));
@@ -195,6 +338,7 @@
       });
       plant(inner, x0 + 0.6, y0 + 0.6, 0);
     } else if (room.slug === "lounge") {
+      loungeRect = rect;
       drawLounge(inner, room, x0, y0, W, D);
     } else {
       // satu meja per agen departemen, sebanyak yang muat di ruangan
@@ -204,7 +348,7 @@
       for (let i = 0; i < n; i++) {
         const dx = x0 + 0.9 + (i % cols) * (W / cols);
         const dy = y0 + 0.4 + Math.floor(i / cols) * 2.85;
-        desk(inner, dx, dy, room.agents[i], accent);
+        desk(inner, dx, dy, room.agents[i], accent, rect);
       }
       plant(inner, x0 + 0.15, y0 + D - 1.1, 0);
     }
@@ -222,6 +366,9 @@
     const svg = el("svg", { role: "group", "aria-label": "Peta kantor virtual" });
     labelTop = 0;
     lounge = [];
+    seats = {};
+    loungeSpots = [];
+    loungeRect = null;
     const rects = [];
     let extra = 0;
     data.rooms.forEach((room) => {
@@ -243,7 +390,14 @@
     const top = Math.min(labelTop, P(0, 0, WALL)[1]), bottom = P(maxX, maxY, -1.6)[1];
     svg.setAttribute("viewBox", `${(minx - 14).toFixed(0)} ${(top - 10).toFixed(0)} ${(maxx - minx + 28).toFixed(0)} ${(bottom - top + 20).toFixed(0)}`);
     host.replaceChildren(svg);
-    startChatter(svg, lounge);
+    const loungeRoom = data.rooms.find((r) => r.slug === "lounge");
+    if (!reduceMotion && loungeRoom && loungeSpots.length) {
+      walkLayer = el("g", { class: "walkers" }, svg);   // di atas ruangan agar terlihat saat lewat lorong
+      syncWalkers(loungeRoom.agents);
+      startWalkChatter();
+    } else {
+      startChatter(svg, lounge);
+    }
   }
 
   // ---------- drawer detail ruangan ----------

@@ -340,6 +340,9 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 @keyframes chat { 25% { transform: translateY(-2px) rotate(-2deg); } 75% { transform: translateY(-1px) rotate(2deg); } }
 .agent-fig .body { transform-box: fill-box; transform-origin: 50% 100%; }
 .chatter { pointer-events: none; }
+.walker .bubble { pointer-events: none; }
+.walker.walking .agent-fig .body { animation: walk .42s ease-in-out infinite; }
+@keyframes walk { 50% { transform: translateY(-2.5px) rotate(3deg); } }
 .bubble { animation: pop .3s ease-out; }
 .bubble text { font: 600 10.5px var(--font); fill: #33405c; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
