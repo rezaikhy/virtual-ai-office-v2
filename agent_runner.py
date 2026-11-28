@@ -8,6 +8,7 @@ Pengaman biaya:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -77,14 +78,49 @@ def auth_check(force=False):
     return result
 
 
-def build_prompt(task, agent_name, agent_title, dept_name):
+SKILLS_DIR = BASE_DIR / "agent_skills"
+SLUG_RE = re.compile(r"^[a-z0-9-]+$")
+
+
+def load_skills(dept_slug):
+    """Skill divisi = file instruksi agent_skills/<slug>/*.md (tanpa tool/akses file tambahan)."""
+    if not dept_slug or not SLUG_RE.match(dept_slug):
+        return []
+    skills = []
+    for path in sorted((SKILLS_DIR / dept_slug).glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        name, desc, body = path.stem, "", text
+        meta = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
+        if meta:
+            body = meta.group(2)
+            for line in meta.group(1).splitlines():
+                key, _, value = line.partition(":")
+                if key.strip() == "name":
+                    name = value.strip()
+                elif key.strip() == "description":
+                    desc = value.strip()
+        skills.append({"name": name, "description": desc, "body": body.strip()})
+    return skills
+
+
+def skills_block(dept_slug):
+    skills = load_skills(dept_slug)
+    if not skills:
+        return ""
+    parts = ["\nSkill yang wajib Anda terapkan (dari divisi Anda):"]
+    parts += [f"\n### Skill: {sk['name']}\n{sk['body']}" for sk in skills]
+    return "\n".join(parts) + "\n"
+
+
+def build_prompt(task, agent_name, agent_title, dept_name, dept_slug=None):
     return (
         f"Anda adalah {agent_name or 'agen'}"
         f"{', ' + agent_title if agent_title else ''} di departemen {dept_name} "
         "pada sebuah kantor virtual. Kerjakan tugas berikut sampai tuntas dan berikan hasil akhirnya "
         "langsung (bukan rencana), dalam Bahasa Indonesia, rapi dengan Markdown singkat. "
         "Anda tidak punya akses file, internet, atau tool; jika butuh data yang tidak tersedia, "
-        "tulis asumsi Anda dengan jelas.\n\n"
+        "tulis asumsi Anda dengan jelas.\n"
+        f"{skills_block(dept_slug)}\n"
         f"Judul tugas: {task['title']}\n"
         f"Prioritas: {s.PRIORITY_LABELS.get(task['priority'], task['priority'])}\n"
         f"Deskripsi:\n{task['description'] or '-'}\n"
@@ -117,7 +153,7 @@ def call_claude(prompt, difficulty):
 
 
 TASK_RUN_SQL = """
-    SELECT t.*, d.name AS dept_name, a.name AS agent_name, a.title AS agent_title, a.user_id AS agent_user_id
+    SELECT t.*, d.name AS dept_name, d.slug AS dept_slug, a.name AS agent_name, a.title AS agent_title, a.user_id AS agent_user_id
     FROM tasks t JOIN departments d ON d.id = t.department_id
     LEFT JOIN agents a ON a.id = t.agent_id
     WHERE t.id = ?
@@ -154,7 +190,7 @@ def begin_task_run(db_path, con, task_id, actor_id):
         s.audit(con, actor_id, "agent_run_started", "task", task_id,
                 {"title": task["title"], "run_id": run_id, "model": model})
         notify_ids = set(s.owner_ids(con)) | {task["agent_user_id"], actor_id}
-    prompt = build_prompt(task, task["agent_name"], task["agent_title"] or "", task["dept_name"])
+    prompt = build_prompt(task, task["agent_name"], task["agent_title"] or "", task["dept_name"], task["dept_slug"])
     start(db_path, run_id, task_id, prompt, task["difficulty"], actor_id, notify_ids - {None}, f"/tasks/{task_id}")
     return True, f"{task['agent_name'] or 'Agen'} mulai mengerjakan dengan {model}."
 
@@ -174,7 +210,7 @@ def expire_stale(con):
     )
 
 
-def chat_prompt(agent, dept_name, history, tasks=(), extra=()):
+def chat_prompt(agent, dept_name, history, tasks=(), extra=(), dept_slug=None):
     task_lines = [
         f"- {t['title']}: {s.STATUS_LABELS[t['status']]}, progres {t['progress']}%"
         f"{', deadline ' + s.fmt_dt(t['deadline'], utc=False) if t['deadline'] else ''}"
@@ -187,6 +223,7 @@ def chat_prompt(agent, dept_name, history, tasks=(), extra=()):
         "Tugas aktif Anda menurut sistem (data nyata, jangan mengarang angka lain):",
         *task_lines,
         *extra,
+        skills_block(dept_slug),
         "Balas pesan terakhir Owner secara singkat, ramah, dan profesional dalam Bahasa Indonesia, "
         "sesuai peran Anda. Anda tidak bisa menjalankan tindakan di sistem atau mengakses file/internet; "
         "jika Owner ingin pekerjaan dikerjakan, sarankan memakai tombol 'Berikan Tugas'.",

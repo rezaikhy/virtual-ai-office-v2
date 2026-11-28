@@ -552,6 +552,42 @@ class RoutineTests(Base):
         self.assertIn("javascript", sw.headers["Content-Type"])
 
 
+class SkillTests(Base):
+    def test_load_skills_safely(self):
+        runner = office.agent_runner
+        self.assertEqual([s["name"] for s in runner.load_skills("software")], ["Ponytail"])
+        self.assertEqual(runner.load_skills("data"), [])
+        self.assertEqual(runner.load_skills("../software"), [])   # tidak bisa keluar folder skill
+        self.assertEqual(runner.load_skills(None), [])
+
+    def test_software_tasks_and_chat_use_skill(self):
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (True, "ok")
+        soft = db().execute("SELECT id FROM departments WHERE slug = 'software'").fetchone()[0]
+        reno = db().execute("SELECT id FROM agents WHERE name = 'Reno'").fetchone()[0]
+        prompts = {}
+        for name, dept, agent in [("Skill software", soft, reno), ("Skill data", DATA_DEPT, AGENT)]:
+            tid = self.new_task(title=name, department_id=dept, agent_id=agent)
+            self.c.post(f"/tasks/{tid}/run")
+            for _ in range(50):
+                if db().execute("SELECT 1 FROM task_runs WHERE task_id = ? AND status != 'running'", (tid,)).fetchone():
+                    break
+                time.sleep(0.1)
+            prompts[name] = self.call.call_args.args[0]
+        self.assertIn("Skill: Ponytail", prompts["Skill software"])
+        self.assertNotIn("Skill: Ponytail", prompts["Skill data"])
+        self.c.post(f"/api/agents/{reno}/chat", data={"message": "Bagaimana pendekatanmu?"})
+        for _ in range(50):
+            if not self.c.get(f"/api/agents/{reno}/chat").get_json()["pending"]:
+                break
+            time.sleep(0.1)
+        self.assertIn("Skill: Ponytail", self.call.call_args.args[0])
+        self.assertEqual([s["name"] for s in self.c.get(f"/api/agents/{reno}").get_json()["skills"]], ["Ponytail"])
+        self.assertEqual(self.c.get(f"/api/agents/{AGENT}").get_json()["skills"], [])
+        self.assertIn("Ponytail", self.c.get(f"/agents/{reno}").get_data(as_text=True))
+
+
 class RemoteModeTests(unittest.TestCase):
     """Mode jarak jauh dijalankan di proses terpisah karena konfigurasi dibaca saat import."""
 

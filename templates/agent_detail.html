@@ -17,6 +17,7 @@
       <dt>Selesai hari ini</dt><dd>{{ summary.done_today }} tugas</dd>
       <dt>Dibuat</dt><dd>{{ agent.created_at|dt }}</dd>
       <dt>Level Claude saat ini</dt><dd>{% if agent.cur_difficulty %}{{ model_badge(agent.cur_difficulty) }}{% else %}-{% endif %}</dd>
+      <dt>Skill divisi</dt><dd>{% for sk in skills %}<span class="skill" title="{{ sk.description }}">{{ sk.name }}</span>{% else %}-{% endfor %}</dd>
       <dt>Integrasi AI</dt><dd>Belum terhubung (tanpa biaya API)</dd>
     </dl>
     {% if is_owner %}

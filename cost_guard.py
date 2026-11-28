@@ -29,7 +29,7 @@ FORBIDDEN_TEXT = re.compile(
     r"--bare\b",
     re.IGNORECASE,
 )
-SOURCE_GLOBS = ["*.py", "migrations/*.sql", "templates/*.html", "static/js/*.js"]
+SOURCE_GLOBS = ["*.py", "migrations/*.sql", "templates/*.html", "static/js/*.js", "agent_skills/*/*.md"]
 # Berkas yang memang memuat pola terlarang sebagai daftar periksa, bukan pemakaian.
 SELF_FILES = {"cost_guard.py"}
 REQUIRED_STRIPPED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",

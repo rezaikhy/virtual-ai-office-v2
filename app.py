@@ -564,7 +564,7 @@ def agent_detail(agent_id):
         history = recent_activity(con, 20, AGENT_HISTORY_WHERE, (str(agent_id), agent_id)) if own else []
         summary = agent_summary(con, agent)
     return render_template("agent_detail.html", agent=agent, tasks=tasks, history=history,
-                           summary=summary, can_see_tasks=own)
+                           summary=summary, can_see_tasks=own, skills=agent_runner.load_skills(agent["dept_slug"]))
 
 
 @app.route("/agents/<int:agent_id>/edit", methods=["GET", "POST"])
@@ -680,6 +680,8 @@ def api_agent(agent_id):
             "stage": STAGE_INDEX.get(t["status"], -1), "url": url_for("task_detail", task_id=t["id"]),
         } for t in tasks],
         "history": [{"text": h["text"], "when": h["when"], "kind": h["kind"]} for h in history],
+        "skills": [{"name": sk["name"], "description": sk["description"]}
+                   for sk in agent_runner.load_skills(a["dept_slug"])],
         "is_guard": is_guard,
         "guard": {"ok": guard["ok"], "summary": guard["summary"], "when": guard["when"],
                   "checks": guard["checks"]} if guard else None,
@@ -719,7 +721,7 @@ def api_agent_chat_send(agent_id):
         return jsonify({"error": msg}), 409
     con = get_db()
     agent = con.execute(
-        "SELECT a.*, d.name AS dept_name FROM agents a JOIN departments d ON d.id = a.department_id"
+        "SELECT a.*, d.name AS dept_name, d.slug AS dept_slug FROM agents a JOIN departments d ON d.id = a.department_id"
         " WHERE a.id = ?",
         (agent_id,),
     ).fetchone()
@@ -756,7 +758,8 @@ def api_agent_chat_send(agent_id):
             extra.append(f"Hasil pemeriksaan biaya terakhir ({report['when']}): {report['summary']}.")
             extra += [f"- {c['name']}: {'aman' if c['ok'] else 'MASALAH'} — {c['detail']}" for c in report["checks"]]
     agent_runner.start_chat(DATABASE_PATH, reply_id,
-                            agent_runner.chat_prompt(agent, agent["dept_name"], history, tasks, extra))
+                            agent_runner.chat_prompt(agent, agent["dept_name"], history, tasks, extra,
+                                                     agent["dept_slug"]))
     return jsonify({"ok": True})
 
 

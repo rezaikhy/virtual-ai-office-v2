@@ -154,6 +154,14 @@
     renderTasks(a);
     renderHistory(a);
     renderGuard(a);
+    const skillRow = $("[data-a-skills]");
+    skillRow.querySelectorAll(".skill").forEach((n) => n.remove());
+    (a.skills || []).forEach((sk) => {
+      const chip = node("span", "skill", sk.name);
+      chip.title = sk.description;
+      skillRow.append(chip);
+    });
+    skillRow.hidden = !(a.skills || []).length;
     modal.hidden = false;
     $("[data-close]").focus();
   }
