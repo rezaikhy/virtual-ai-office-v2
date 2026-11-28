@@ -454,6 +454,40 @@ class CostGuardTests(Base):
         self.assertIn("Paket terpasang", prompt)
 
 
+class RemoteModeTests(unittest.TestCase):
+    """Mode jarak jauh dijalankan di proses terpisah karena konfigurasi dibaca saat import."""
+
+    def run_app(self, env_extra, code):
+        import subprocess
+        env = {k: v for k, v in os.environ.items() if k not in ("OFFICE_REMOTE", "OFFICE_DEBUG")}
+        env.update(OFFICE_DB_PATH=str(DB), OFFICE_SKIP_STARTUP_CHECK="1", **env_extra)
+        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-800:])
+        return out.stdout.strip().splitlines()[-1]
+
+    def test_local_default_unchanged(self):
+        line = self.run_app({}, "import app; print(app.DEBUG_MODE, app.app.config['SESSION_COOKIE_SECURE'])")
+        self.assertEqual(line, "True False")
+
+    def test_remote_mode_is_hardened(self):
+        code = (
+            "import re, app\n"
+            "c = app.app.test_client()\n"
+            "base = 'https://kantor.tailnet.ts.net'\n"
+            "hdr = {'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'kantor.tailnet.ts.net', 'X-Forwarded-For': '100.64.0.7'}\n"
+            "r = c.get('/login', base_url='http://127.0.0.1:5000', headers=hdr)\n"
+            "tok = re.search(r'name=\"csrf_token\" value=\"([^\"]+)\"', r.get_data(as_text=True)).group(1)\n"
+            "p = c.post('/login', base_url='http://127.0.0.1:5000', headers=dict(hdr, Referer=base + '/login'),\n"
+            "           data={'csrf_token': tok, 'username': 't_owner', 'password': 'uji-password-panjang-123'})\n"
+            "cookie = p.headers.get('Set-Cookie', '')\n"
+            "print(app.DEBUG_MODE, app.app.config['SESSION_COOKIE_SECURE'], bool(r.headers.get('Strict-Transport-Security')),\n"
+            "      p.status_code, 'Secure' in cookie)\n"
+        )
+        line = self.run_app({"OFFICE_REMOTE": "1"}, code)
+        self.assertEqual(line, "False True True 302 True")
+
+
 class MiscTests(Base):
     def test_audit_append_only(self):
         c = db()

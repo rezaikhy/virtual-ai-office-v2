@@ -29,13 +29,17 @@ if not secret_key or len(secret_key) < 32:
     raise RuntimeError("SECRET_KEY belum tersedia atau tidak valid.")
 
 DATABASE_PATH = Path(os.getenv("OFFICE_DB_PATH") or BASE_DIR / "instance" / "office_v2.db")
+# Mode akses jarak jauh (di belakang Tailscale Serve/HTTPS): debug mati, cookie hanya via HTTPS.
+PUBLIC_MODE = os.getenv("OFFICE_REMOTE") == "1"
+DEBUG_MODE = not PUBLIC_MODE and os.getenv("OFFICE_DEBUG", "1") == "1"
 
 app = Flask(__name__)
 app.config.update(
     SECRET_KEY=secret_key,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=False,  # Hanya untuk pengembangan lokal HTTP.
+    SESSION_COOKIE_SECURE=PUBLIC_MODE,  # lokal: HTTP; jarak jauh: hanya HTTPS
+    PREFERRED_URL_SCHEME="https" if PUBLIC_MODE else "http",
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
     WTF_CSRF_ENABLED=True,
     MAX_CONTENT_LENGTH=1 * 1024 * 1024,
@@ -48,6 +52,12 @@ limiter = Limiter(
     default_limits=[],
     storage_uri="memory://",
 )
+
+if PUBLIC_MODE:
+    # Aplikasi tetap hanya mendengar di 127.0.0.1; satu-satunya proxy di depannya adalah Tailscale Serve,
+    # jadi header X-Forwarded-* darinya bisa dipercaya (IP asli untuk pembatas login, skema https).
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 PUBLIC_ENDPOINTS = {"login", "login_post", "static", "health", "favicon"}
 
@@ -75,6 +85,8 @@ def add_security_headers(response):
         "script-src 'self'; object-src 'none'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'none'"
     )
+    if PUBLIC_MODE:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     return response
 
 
@@ -1574,4 +1586,7 @@ def health():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="127.0.0.1", port=5000)
+    # Selalu 127.0.0.1: akses dari perangkat lain hanya lewat Tailscale Serve, bukan port terbuka.
+    if PUBLIC_MODE:
+        print(" * Mode akses jarak jauh: debug MATI, cookie hanya HTTPS. Buka lewat alamat Tailscale Anda.")
+    app.run(debug=DEBUG_MODE, host="127.0.0.1", port=5000, threaded=True)
