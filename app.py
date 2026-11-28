@@ -14,6 +14,7 @@ from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import agent_runner
 import services as s
 from migrate import BACKUP_DIR, backup_database
 
@@ -906,12 +907,62 @@ def task_detail(task_id):
             " LEFT JOIN users u ON u.id = a.decided_by WHERE a.task_id = ? ORDER BY a.id DESC",
             (task_id,),
         ).fetchall()
+        agent_runner.expire_stale(con)
+        runs = con.execute(
+            "SELECT r.*, u.username AS starter FROM task_runs r LEFT JOIN users u ON u.id = r.started_by"
+            " WHERE r.task_id = ? ORDER BY r.id DESC LIMIT 10",
+            (task_id,),
+        ).fetchall()
     if g.is_owner:
         allowed = [k for k in s.STATUS_LABELS if k != "waiting_approval"]
     else:
         allowed = [new for old, new in s.AGENT_TRANSITIONS if old == task["status"]]
+    can_work = can_work_on(task)
+    claude_ready = agent_runner.auth_check() if can_work else (False, "")
     return render_template("task_detail.html", task=task, history=history, approvals=approvals,
-                           allowed=allowed, can_work=can_work_on(task))
+                           allowed=allowed, can_work=can_work, runs=runs, claude_ready=claude_ready,
+                           running=any(r["status"] == "running" for r in runs))
+
+
+@app.post("/tasks/<int:task_id>/run")
+def task_run(task_id):
+    """Agen mengerjakan tugas dengan Claude (CLI + akun langganan, tanpa biaya tambahan)."""
+    con = get_db()
+    task = load_task(con, task_id)
+    if not can_work_on(task):
+        abort(403)
+    back = redirect(url_for("task_detail", task_id=task_id))
+    if task["status"] not in ("queued", "in_progress"):
+        flash("Hanya tugas yang menunggu atau sedang diproses yang bisa dikerjakan Claude.", "error")
+        return back
+    ok, msg = agent_runner.auth_check(force=True)
+    if not ok:
+        flash(msg, "error")
+        return back
+    agent_runner.expire_stale(con)
+    if con.execute("SELECT 1 FROM task_runs WHERE task_id = ? AND status = 'running'", (task_id,)).fetchone():
+        flash("Tugas ini sedang dikerjakan Claude. Tunggu sampai selesai.", "error")
+        return back
+    model = s.DIFFICULTY[task["difficulty"]]["model"]
+    with con:
+        run_id = con.execute(
+            "INSERT INTO task_runs (task_id, difficulty, model, started_by) VALUES (?, ?, ?, ?)",
+            (task_id, task["difficulty"], model, g.user["id"]),
+        ).lastrowid
+        if task["status"] == "queued":
+            con.execute("UPDATE tasks SET status = 'in_progress', started_at = COALESCE(started_at, CURRENT_TIMESTAMP),"
+                        " updated_at = CURRENT_TIMESTAMP WHERE id = ?", (task_id,))
+            s.audit(con, g.user["id"], "task_status", "task", task_id,
+                    {"title": task["title"], "old": "queued", "new": "in_progress"})
+        s.audit(con, g.user["id"], "agent_run_started", "task", task_id,
+                {"title": task["title"], "run_id": run_id, "model": model})
+        notify_ids = set(s.owner_ids(con)) | {task["agent_user_id"], g.user["id"]}
+    agent = con.execute("SELECT title FROM agents WHERE id = ?", (task["agent_id"] or -1,)).fetchone()
+    prompt = agent_runner.build_prompt(task, task["agent_name"], agent["title"] if agent else "", task["dept_name"])
+    agent_runner.start(DATABASE_PATH, run_id, task_id, prompt, task["difficulty"], g.user["id"],
+                       notify_ids - {None}, url_for("task_detail", task_id=task_id))
+    flash(f"{task['agent_name'] or 'Agen'} mulai mengerjakan dengan {model}. Halaman diperbarui otomatis.", "success")
+    return back
 
 
 @app.post("/tasks/<int:task_id>/status")

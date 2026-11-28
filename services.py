@@ -162,6 +162,8 @@ ACTIVITY_TEXT = {
     "agent_deleted": ("Agen dihapus: {name}", "agent"),
     "department_created": ("Departemen baru: {name}", "agent"),
     "department_updated": ("Departemen diperbarui: {name}", "agent"),
+    "agent_run_started": ("{title}: mulai dikerjakan {model}", "status"),
+    "agent_run_finished": ("{title}: {model} {run_state}", "decision"),
     "backup_created": ("Backup database berhasil", "backup"),
     "password_changed": ("Password akun diubah", "security"),
 }
@@ -180,10 +182,14 @@ def describe_activity(row):
     if "title" in d and row["action"] == "approval_decision":
         d["decision_label"] += f" — {d['title']}"
     d["state"] = "diaktifkan" if d.get("active") else "dinonaktifkan"
+    d.setdefault("model", "Claude")
+    d["run_state"] = "selesai mengerjakan" if d.get("ok") else "gagal mengerjakan"
     template, kind = ACTIVITY_TEXT.get(row["action"], (row["action"].replace("_", " "), "other"))
     if row["action"] == "task_status" and d.get("new") == "failed":
         kind = "failed"
     if row["action"] == "approval_decision" and d.get("decision") == "rejected":
+        kind = "failed"
+    if row["action"] == "agent_run_finished" and not d.get("ok"):
         kind = "failed"
     try:
         text = template.format(**d)

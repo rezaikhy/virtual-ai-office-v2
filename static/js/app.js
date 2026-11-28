@@ -90,6 +90,10 @@
     sync();
   }
 
+  // Muat ulang otomatis selama Claude sedang mengerjakan tugas
+  const auto = document.querySelector("[data-autorefresh]");
+  if (auto) setTimeout(() => window.location.reload(), parseInt(auto.dataset.autorefresh, 10) * 1000);
+
   // Status sistem nyata: cek /api/health berkala
   const sys = document.getElementById("sys-card");
   async function health() {

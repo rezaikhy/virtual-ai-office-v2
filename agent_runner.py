@@ -1,0 +1,140 @@
+"""Agen mengerjakan tugas lewat Claude Code CLI yang login dengan akun langganan (Pro) pengguna.
+
+Tidak ada API key dan tidak ada tagihan tambahan: pemakaian masuk ke kuota langganan.
+Pengaman biaya:
+- variabel lingkungan yang bisa mengalihkan ke API berbayar dihapus dari proses CLI;
+- pengerjaan ditolak bila CLI tidak login dengan akun langganan (mis. login API key);
+- CLI dijalankan tanpa tool apa pun, di folder kosong, tanpa MCP/plugin proyek.
+"""
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import services as s
+
+BASE_DIR = Path(__file__).resolve().parent
+WORKDIR = BASE_DIR / "instance" / "agent_workspace"
+MODEL_ALIAS = {"low": "haiku", "medium": "sonnet", "high": "opus"}
+TIMEOUT_SECONDS = 900
+# Variabel yang membuat CLI memakai API key/penyedia berbayar, bukan akun langganan.
+BILLED_ENV = (
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+)
+SUBSCRIPTION_AUTH = ("claude.ai", "claudeai", "oauth", "subscription")
+
+_lock = threading.Lock()
+_auth_cache = {"at": 0.0, "value": None}
+
+
+def _env():
+    return {k: v for k, v in os.environ.items() if k not in BILLED_ENV}
+
+
+def cli_path():
+    return shutil.which("claude")
+
+
+def auth_check(force=False):
+    """(boleh_jalan, pesan). Hasil disimpan 60 detik agar halaman tidak lambat."""
+    if not force and _auth_cache["value"] and time.time() - _auth_cache["at"] < 60:
+        return _auth_cache["value"]
+    exe = cli_path()
+    if not exe:
+        result = (False, "Claude Code CLI tidak ditemukan di komputer ini.")
+    else:
+        try:
+            out = subprocess.run([exe, "auth", "status"], capture_output=True, text=True,
+                                 encoding="utf-8", timeout=30, env=_env())
+            info = json.loads(out.stdout or "{}")
+        except (subprocess.SubprocessError, ValueError, OSError):
+            info = {}
+        method = str(info.get("authMethod", "")).lower()
+        if not info.get("loggedIn"):
+            result = (False, "Claude Code CLI belum login. Jalankan `claude auth login` dan pilih akun Claude (Pro).")
+        elif info.get("apiProvider") != "firstParty" or not any(k in method for k in SUBSCRIPTION_AUTH):
+            result = (False, f"Claude Code CLI login dengan metode '{method or '?'}', bukan akun langganan. "
+                             "Pengerjaan diblokir agar tidak ada tagihan API.")
+        else:
+            result = (True, "Siap: memakai akun langganan Claude Anda (tanpa biaya tambahan).")
+    _auth_cache.update(at=time.time(), value=result)
+    return result
+
+
+def build_prompt(task, agent_name, agent_title, dept_name):
+    return (
+        f"Anda adalah {agent_name or 'agen'}"
+        f"{', ' + agent_title if agent_title else ''} di departemen {dept_name} "
+        "pada sebuah kantor virtual. Kerjakan tugas berikut sampai tuntas dan berikan hasil akhirnya "
+        "langsung (bukan rencana), dalam Bahasa Indonesia, rapi dengan Markdown singkat. "
+        "Anda tidak punya akses file, internet, atau tool; jika butuh data yang tidak tersedia, "
+        "tulis asumsi Anda dengan jelas.\n\n"
+        f"Judul tugas: {task['title']}\n"
+        f"Prioritas: {s.PRIORITY_LABELS.get(task['priority'], task['priority'])}\n"
+        f"Deskripsi:\n{task['description'] or '-'}\n"
+    )
+
+
+def call_claude(prompt, difficulty):
+    """Jalankan CLI satu kali. Mengembalikan (berhasil, teks)."""
+    exe = cli_path()
+    if not exe:
+        return False, "Claude Code CLI tidak ditemukan."
+    WORKDIR.mkdir(parents=True, exist_ok=True)
+    cmd = [exe, "-p", "--model", MODEL_ALIAS[difficulty], "--tools", "", "--strict-mcp-config",
+           "--setting-sources", "project", "--no-session-persistence", "--output-format", "json"]
+    try:
+        proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                              timeout=TIMEOUT_SECONDS, cwd=WORKDIR, env=_env())
+    except subprocess.TimeoutExpired:
+        return False, f"Melebihi batas waktu {TIMEOUT_SECONDS // 60} menit."
+    except OSError as exc:
+        return False, f"Gagal menjalankan Claude Code CLI: {exc}"
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        return False, (proc.stderr or proc.stdout or "Keluaran CLI tidak dikenali.")[:800]
+    text = str(data.get("result") or "")
+    if data.get("is_error") or not text.strip():
+        return False, (text or "Claude tidak mengembalikan hasil.")[:800]
+    return True, text
+
+
+def expire_stale(con):
+    """Tandai gagal pengerjaan yang macet (mis. server dimatikan saat berjalan)."""
+    con.execute(
+        "UPDATE task_runs SET status = 'failed', error = 'Terhenti (server dimatikan atau macet).',"
+        " finished_at = CURRENT_TIMESTAMP WHERE status = 'running'"
+        " AND started_at < datetime('now', ?)",
+        (f"-{TIMEOUT_SECONDS + 120} seconds",),
+    )
+
+
+def start(db_path, run_id, task_id, prompt, difficulty, actor_id, notify_ids, link):
+    """Jalankan di thread latar agar halaman tidak menunggu."""
+    def work():
+        with _lock:  # satu pengerjaan sekaligus, menjaga kuota langganan
+            ok, text = call_claude(prompt, difficulty)
+        con = s.connect(db_path)
+        try:
+            with con:
+                con.execute(
+                    "UPDATE task_runs SET status = ?, output = ?, error = ?, finished_at = CURRENT_TIMESTAMP"
+                    " WHERE id = ?",
+                    ("done" if ok else "failed", text if ok else "", "" if ok else text, run_id),
+                )
+                title = con.execute("SELECT title FROM tasks WHERE id = ?", (task_id,)).fetchone()["title"]
+                s.audit(con, actor_id, "agent_run_finished", "task", task_id, {
+                    "title": title, "run_id": run_id, "ok": ok,
+                    "model": s.DIFFICULTY[difficulty]["model"],
+                })
+                s.notify(con, notify_ids, "task",
+                         f"{'Hasil' if ok else 'Gagal'} {s.DIFFICULTY[difficulty]['model']}: {title}", link)
+        finally:
+            con.close()
+
+    threading.Thread(target=work, daemon=True, name=f"task-run-{run_id}").start()

@@ -7,8 +7,10 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,6 +28,7 @@ from werkzeug.security import generate_password_hash  # noqa: E402
 import app as office  # noqa: E402
 
 office.BACKUP_DIR = migrate.BACKUP_DIR
+REAL_AUTH_CHECK = office.agent_runner.auth_check
 PASSWORD = "uji-password-panjang-123"
 
 con = sqlite3.connect(DB)
@@ -53,6 +56,13 @@ class Base(unittest.TestCase):
         office.app.config["WTF_CSRF_ENABLED"] = False
         office.limiter.enabled = False
         self.c = office.app.test_client()
+        # Jangan pernah memanggil Claude Code CLI sungguhan di test (kuota pengguna).
+        p = mock.patch.object(office.agent_runner, "auth_check", return_value=(False, "CLI belum login (test)"))
+        self.auth = p.start()
+        self.addCleanup(p.stop)
+        q = mock.patch.object(office.agent_runner, "call_claude", side_effect=AssertionError("CLI dipanggil"))
+        self.call = q.start()
+        self.addCleanup(q.stop)
 
     def login_as(self, user_id):
         with self.c.session_transaction() as sess:
@@ -263,6 +273,69 @@ class TaskFlow(Base):
         self.c.post(f"/approvals/{aid}/decision", data={"decision": "rejected", "note": "Tidak sekarang", "back": "detail"})
         self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid,)).fetchone()[0], "failed")
         self.assertIn("Tidak sekarang", self.c.get(f"/approvals/{aid}").get_data(as_text=True))
+
+
+class ClaudeRunTests(Base):
+    def wait_run(self, task_id):
+        for _ in range(50):
+            row = db().execute("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id DESC", (task_id,)).fetchone()
+            if row and row["status"] != "running":
+                return row
+            time.sleep(0.1)
+        self.fail("pengerjaan tidak selesai")
+
+    def test_blocked_when_cli_not_ready(self):
+        tid = self.new_task(title="Run blocked")
+        self.c.post(f"/tasks/{tid}/run")
+        self.assertIsNone(db().execute("SELECT 1 FROM task_runs WHERE task_id = ?", (tid,)).fetchone())
+        self.assertIn("CLI belum login", self.c.get(f"/tasks/{tid}").get_data(as_text=True))
+
+    def test_run_uses_model_by_difficulty(self):
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (True, "## Hasil\n<b>aman</b>")
+        tid = self.new_task(title="Run opus", difficulty="high")
+        self.login_as(AGENT_USER)
+        self.c.post(f"/tasks/{tid}/run")
+        run = self.wait_run(tid)
+        self.assertEqual((run["status"], run["model"], run["difficulty"]), ("done", "Claude Opus", "high"))
+        self.assertEqual(self.call.call_args.args[1], "high")
+        self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid,)).fetchone()[0], "in_progress")
+        html = self.c.get(f"/tasks/{tid}").get_data(as_text=True)
+        self.assertIn("&lt;b&gt;aman&lt;/b&gt;", html)  # keluaran Claude di-escape
+        # agen lain/tugas lain: tidak boleh
+        other = self.new_task(agent_id="", title="Bukan milik agen")
+        self.login_as(AGENT_USER)
+        self.assertEqual(self.c.post(f"/tasks/{other}/run").status_code, 404)
+
+    def test_failed_run_recorded_and_done_task_refused(self):
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (False, "Batas penggunaan tercapai")
+        tid = self.new_task(title="Run gagal", difficulty="low")
+        self.c.post(f"/tasks/{tid}/run")
+        run = self.wait_run(tid)
+        self.assertEqual((run["status"], run["error"], run["model"]), ("failed", "Batas penggunaan tercapai", "Claude Haiku"))
+        self.c.post(f"/tasks/{tid}/status", data={"status": "done"})
+        self.c.post(f"/tasks/{tid}/run")
+        self.assertEqual(db().execute("SELECT COUNT(*) FROM task_runs WHERE task_id = ?", (tid,)).fetchone()[0], 1)
+
+    def test_billing_guards(self):
+        runner = office.agent_runner
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x", "CLAUDE_CODE_USE_BEDROCK": "1", "PATH": os.environ.get("PATH", "")}):
+            env = runner._env()
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertNotIn("CLAUDE_CODE_USE_BEDROCK", env)
+        fake = mock.Mock(stdout='{"loggedIn": true, "authMethod": "apiKey", "apiProvider": "firstParty"}')
+        with mock.patch.object(runner, "cli_path", return_value="claude"), \
+                mock.patch.object(runner.subprocess, "run", return_value=fake):
+            ok, msg = REAL_AUTH_CHECK(force=True)
+            self.assertFalse(ok)
+            self.assertIn("bukan akun langganan", msg)
+            fake.stdout = '{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}'
+            self.assertFalse(REAL_AUTH_CHECK(force=True)[0])
+            fake.stdout = '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}'
+            self.assertTrue(REAL_AUTH_CHECK(force=True)[0])
 
 
 class MiscTests(Base):

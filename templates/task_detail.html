@@ -53,6 +53,26 @@
     </form>
     {% endif %}
 
+    {% if can_work %}
+    <div class="card"{% if running %} data-autorefresh="6"{% endif %}>
+      <div class="card-head"><h2>Kerjakan dengan Claude</h2>{{ model_badge(task.difficulty) }}</div>
+      <p class="muted small">Agen memakai {{ S.DIFFICULTY[task.difficulty].model }} sesuai kesulitan
+        "{{ S.DIFFICULTY[task.difficulty].label }}", lewat Claude Code di komputer ini dengan akun langganan Anda.
+        Tanpa API key dan tanpa tagihan tambahan; memakai kuota paket.</p>
+      {% if running %}
+        <p class="notice info">Sedang dikerjakan… halaman diperbarui otomatis.</p>
+      {% elif not claude_ready[0] %}
+        <p class="notice error">{{ claude_ready[1] }}</p>
+      {% elif task.status in ('queued', 'in_progress') %}
+        <form method="post" action="{{ url_for('task_run', task_id=task.id) }}">{{ csrf() }}
+          <button class="btn" type="submit">{{ icon('activity') }}Kerjakan dengan {{ S.DIFFICULTY[task.difficulty].model }}</button>
+        </form>
+      {% else %}
+        <p class="muted small">Tugas berstatus {{ S.STATUS_LABELS[task.status] }}; tidak dapat dikerjakan.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
     {% if approvals %}
     <div class="card">
       <h2>Persetujuan Terkait</h2>
@@ -65,6 +85,23 @@
     {% endif %}
   </div>
 </div>
+
+{% if runs %}
+<div class="card">
+  <h2>Hasil Kerja Claude</h2>
+  {% for r in runs %}
+  <article class="run run-{{ r.status }}">
+    <header>
+      <span class="model model-{{ r.difficulty }}">{{ r.model }}</span>
+      <strong>{{ {'running': 'Sedang dikerjakan', 'done': 'Selesai', 'failed': 'Gagal'}[r.status] }}</strong>
+      <small class="muted">{{ r.started_at|dt }}{% if r.starter %} · oleh {{ r.starter }}{% endif %}{% if r.finished_at %} · selesai {{ r.finished_at|dt }}{% endif %}</small>
+    </header>
+    {% if r.output %}<div class="run-output pre">{{ r.output }}</div>{% endif %}
+    {% if r.error %}<p class="notice error">{{ r.error }}</p>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
 
 <div class="card">
   <h2>Riwayat Perubahan</h2>
