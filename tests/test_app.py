@@ -358,7 +358,7 @@ class RosterAndProfileTests(Base):
         self.assertEqual(rows["Anton"]["slug"], "qa")
         self.assertEqual(rows["Tom"]["slug"], "investment")
         self.assertEqual(rows["Zahra"]["title"], "AI Manager / Chief of Staff")
-        self.assertEqual(rows["Virtual Assistant"]["is_active"], 0)
+        self.assertEqual(rows["Virtual Assistant"]["is_active"], 1)   # aktif lagi sebagai asisten pengawas (006)
         self.assertNotIn("Data Analyst", rows)  # diganti nama menjadi Raka (riwayat tetap)
 
     def test_agent_profile_api(self):
@@ -402,7 +402,7 @@ class RosterAndProfileTests(Base):
         self.assertEqual(level, "low")
         self.assertIn("Tom", prompt)
         self.assertIn("Tidak berwenang mengeksekusi transaksi", prompt)
-        va = db().execute("SELECT id FROM agents WHERE name = 'Virtual Assistant'").fetchone()[0]
+        va = db().execute("SELECT id FROM agents WHERE name = 'Document Specialist'").fetchone()[0]
         self.assertEqual(self.c.post(f"/api/agents/{va}/chat", data={"message": "hai"}).status_code, 409)
 
 
@@ -740,3 +740,31 @@ class MiscTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SupervisorTests(Base):
+    """Pengawasan Zahra & Virtual Assistant: aturan lokal, tanpa memanggil Claude."""
+
+    def test_findings_reported_once_and_forwarded(self):
+        self.call.reset_mock()
+        tid = self.new_task(title="Telat sekali", deadline="2020-01-01T08:00")
+        with db() as con:
+            con.execute("INSERT INTO task_runs (task_id, model, difficulty, status, output, finished_at)"
+                        " VALUES (?, 'Claude Haiku', 'low', 'done', 'Pakai api.openai.com saja', CURRENT_TIMESTAMP)",
+                        (tid,))
+        keys = {f["key"] for f in office.supervisor.findings(db())}
+        self.assertIn(f"overdue:{tid}", keys)
+        self.assertTrue(any(k.startswith("paid:") for k in keys))
+        n = office.supervisor.review(str(DB))
+        self.assertGreaterEqual(n, 2)
+        self.assertEqual(office.supervisor.review(str(DB)) , 0)      # tidak dobel
+        note = db().execute("SELECT title FROM notifications WHERE user_id = ? AND title LIKE '%Telat sekali%'"
+                            " ORDER BY id DESC", (OWNER,)).fetchone()
+        self.assertTrue(note["title"].startswith("Zahra & Virtual Assistant:"))
+        self.call.assert_not_called()                                 # tanpa kuota Claude
+
+    def test_va_is_supervisor_and_dashboard_card(self):
+        va = db().execute("SELECT id FROM agents WHERE title LIKE '%Virtual Assistant%'").fetchone()[0]
+        self.login_as(OWNER)
+        self.assertTrue(self.c.get(f"/api/agents/{va}").get_json()["is_guard"])
+        self.assertIn("Pengawasan Agen", self.c.get("/").get_data(as_text=True))

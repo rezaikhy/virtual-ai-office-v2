@@ -269,8 +269,10 @@ def start(db_path, run_id, task_id, prompt, difficulty, actor_id, notify_ids, li
                     "title": title, "run_id": run_id, "ok": ok,
                     "model": s.DIFFICULTY[difficulty]["model"],
                 })
+                import supervisor  # lokal: hindari import melingkar (supervisor -> cost_guard -> agent_runner)
                 s.notify(con, notify_ids, "task",
-                         f"{'Hasil' if ok else 'Gagal'} {s.DIFFICULTY[difficulty]['model']}: {title}", link)
+                         f"{supervisor.team_label(con)} meneruskan {'hasil' if ok else 'kegagalan'} "
+                         f"{s.DIFFICULTY[difficulty]['model']}: {title}", link)
         finally:
             con.close()
 

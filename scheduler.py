@@ -101,13 +101,16 @@ def run_due(db_path, now=None):
         con.close()
 
 
-def start_loop(db_path, interval=30):
+def start_loop(db_path, interval=30, extra=None):
     def loop():
         while True:
-            try:
-                run_due(db_path)
-            except Exception:  # penjadwal tidak boleh mati karena satu kesalahan
-                log.exception("Penjadwal tugas rutin gagal.")
+            for job in (lambda: run_due(db_path), extra):
+                if job is None:
+                    continue
+                try:
+                    job()
+                except Exception:  # penjadwal tidak boleh mati karena satu kesalahan
+                    log.exception("Putaran penjadwal gagal.")
             time.sleep(interval)
 
     threading.Thread(target=loop, daemon=True, name="routine-scheduler").start()

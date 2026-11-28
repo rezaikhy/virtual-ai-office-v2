@@ -61,6 +61,20 @@
       <form method="post" action="{{ url_for('cost_check') }}">{{ csrf() }}<input type="hidden" name="next" value="/">
         <button class="btn ghost sm" type="submit">{{ icon('shield') }}Minta {{ guard_by.name if guard_by else 'sistem' }} memeriksa sekarang</button></form>
     </div>
+
+    <div class="card guard-card {{ 'bad' if watch.findings|selectattr('level', 'equalto', 'bad')|list else 'ok' if not watch.findings else '' }}">
+      <div class="card-head">
+        <h2>Pengawasan Agen</h2>
+        <span class="badge {{ 'st-done' if not watch.findings else 'st-waiting_approval' }}"><i></i>{{ 'Normal' if not watch.findings else watch.findings|length ~ ' temuan' }}</span>
+      </div>
+      <p class="small muted">{{ watch.team }} mengawal proses &amp; hasil semua agen tiap 30 detik, meneruskan progres ke Anda, dan menjaga agar tidak ada API berbayar/tagihan tanpa persetujuan. Aturan lokal, tanpa kuota Claude.</p>
+      <p class="small">Diproses <b>{{ watch.progress.in_progress }}</b> · Menunggu <b>{{ watch.progress.queued }}</b> · Persetujuan <b>{{ watch.progress.waiting_approval }}</b> · Selesai hari ini <b>{{ watch.progress.done }}</b> · Gagal <b>{{ watch.progress.failed }}</b></p>
+      {% if watch.findings %}
+      <ul class="guard-list">
+        {% for f in watch.findings[:8] %}<li class="{{ 'bad' if f.level == 'bad' else '' }}"><a href="{{ f.link }}">{{ '✗' if f.level == 'bad' else '!' }} {{ f.text }}</a></li>{% endfor %}
+      </ul>
+      {% else %}<p class="small">Semua agen berjalan normal.</p>{% endif %}
+    </div>
     {% endif %}
 
     <div class="card">

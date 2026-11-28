@@ -21,6 +21,7 @@ import agent_runner
 import cost_guard
 import scheduler
 import services as s
+import supervisor
 from migrate import BACKUP_DIR, backup_database
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -367,6 +368,8 @@ def index():
         focus_detail = agent_summary(con, focus) if focus else None
         guard = last_cost_check(con) if g.is_owner else None
         guard_by = guard_agent(con) if g.is_owner else None
+        watch = {"team": supervisor.team_label(con), "findings": supervisor.findings(con),
+                 "progress": supervisor.progress(con)} if g.is_owner else None
 
     dept_rank = {}
     for a in agents:
@@ -378,7 +381,7 @@ def index():
     return render_template(
         "dashboard.html", kpi=kpi, queue=queue, activities=activities,
         dept_rank=dept_rank, focus=focus, focus_detail=focus_detail,
-        greeting=s.greeting(now.hour), guard=guard, guard_by=guard_by,
+        greeting=s.greeting(now.hour), guard=guard, guard_by=guard_by, watch=watch,
     )
 
 
@@ -658,8 +661,7 @@ def api_agent(agent_id):
             ).fetchall()
             history = recent_activity(con, 8, AGENT_HISTORY_WHERE, (str(agent_id), agent_id))
         summary = agent_summary(con, a)
-        guard_row = guard_agent(con)
-        is_guard = guard_row is not None and guard_row["id"] == agent_id
+        is_guard = agent_id in {r["id"] for r in supervisor.supervisors(con)}
         guard = last_cost_check(con) if is_guard and g.is_owner else None
     return jsonify({
         "id": a["id"], "name": a["name"], "title": a["title"], "description": a["description"],
@@ -749,11 +751,14 @@ def api_agent_chat_send(agent_id):
         (agent_id,),
     ).fetchall()
     extra = []
-    guard_row = guard_agent(con)
-    if guard_row is not None and guard_row["id"] == agent_id:
+    if agent_id in {r["id"] for r in supervisor.supervisors(con)}:
         report = last_cost_check(con)
-        extra.append("Anda juga bertugas sebagai Penjaga Biaya: memastikan tidak ada API berbayar, "
-                     "paket baru, atau tagihan tambahan tanpa persetujuan Owner.")
+        extra.append(f"Anda bagian tim pengawas ({supervisor.team_label(con)}): mengawal proses dan hasil semua "
+                     "agen, meneruskan progres ke Owner, dan menjadi Penjaga Biaya: memastikan tidak ada "
+                     "API berbayar, paket baru, atau tagihan tambahan tanpa persetujuan Owner.")
+        p = supervisor.progress(con)
+        extra.append("Progres saat ini: " + ", ".join(f"{s.STATUS_LABELS[k]} {v}" for k, v in p.items()) + ".")
+        extra += [f"- Temuan pengawasan: {f['text']}" for f in supervisor.findings(con)[:10]]
         if report:
             extra.append(f"Hasil pemeriksaan biaya terakhir ({report['when']}): {report['summary']}.")
             extra += [f"- {c['name']}: {'aman' if c['ok'] else 'MASALAH'} — {c['detail']}" for c in report["checks"]]
@@ -1738,9 +1743,24 @@ def startup_cost_check():
     threading.Thread(target=work, daemon=True, name="startup-cost-check").start()
 
 
+def supervise():
+    """Putaran pengawasan Zahra & Virtual Assistant: aturan lokal, tanpa Claude/kuota."""
+    supervisor.review(DATABASE_PATH)
+    con = s.connect(DATABASE_PATH)
+    try:
+        recent = con.execute("SELECT 1 FROM audit_log WHERE action = 'cost_check'"
+                             " AND created_at > datetime('now', ?)", (f"-{COST_CHECK_HOURS} hours",)).fetchone()
+    finally:
+        con.close()
+    if not recent:
+        record_cost_check(cost_guard.run_all(), None, "periodic")
+
+
+COST_CHECK_HOURS = 6
+
 if not os.getenv("OFFICE_SKIP_STARTUP_CHECK"):
     startup_cost_check()
-    scheduler.start_loop(DATABASE_PATH)   # tugas rutin terjadwal
+    scheduler.start_loop(DATABASE_PATH, extra=supervise)   # tugas rutin + pengawasan
 
 
 @app.get("/favicon.ico")

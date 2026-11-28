@@ -175,6 +175,7 @@ ACTIVITY_TEXT = {
     "routine_toggled": ("Tugas rutin {state}: {title}", "task"),
     "routine_deleted": ("Tugas rutin dihapus: {title}", "task"),
     "cost_check": ("{guard_by} memeriksa biaya: {summary}", "security"),
+    "supervisor_flag": ("{by}: {text}", "security"),
     "backup_created": ("Backup database berhasil", "backup"),
     "password_changed": ("Password akun diubah", "security"),
 }
