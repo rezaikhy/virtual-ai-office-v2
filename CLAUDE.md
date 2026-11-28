@@ -20,6 +20,7 @@ Aturan pemeriksaan ada di `cost_guard.py`. Di aplikasi, Zahra (AI Manager) menja
 setiap aplikasi start dan atas permintaan Owner; hasilnya tercatat di audit log dan tampil di Beranda.
 
 ## Memulai sesi baru (hemat kuota)
+- Perintah: `/mulai` di awal sesi, `/serah-terima` di akhir sesi (`.claude/commands/`).
 - Baca `docs/STATUS.md` dulu: kondisi proyek, keputusan, dan pekerjaan tertunda. Jangan menelusuri seluruh kode
   bila tidak perlu; buka hanya berkas yang relevan dengan permintaan.
 - Server berjalan otomatis di latar belakang. Setelah update: `.\scripts\server.ps1 restart`

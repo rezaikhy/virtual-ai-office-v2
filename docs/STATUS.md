@@ -1,7 +1,9 @@
 # Status Proyek — Virtual AI Office V2
 
 Berkas serah-terima antarsesi Claude Code. Sesi baru cukup membaca ini + `CLAUDE.md`,
-tanpa membaca ulang riwayat percakapan lama (hemat kuota). **Perbarui setiap selesai update.**
+tanpa membaca ulang riwayat percakapan lama (hemat kuota).
+Mulai sesi: ketik `/mulai` (boleh ditambah pekerjaan, mis. `/mulai lanjutkan skill YouTube`).
+Akhiri sesi: ketik `/serah-terima` (boleh ditambah catatan) untuk memperbarui berkas ini dan push.
 
 Terakhir diperbarui: 28 Nov 2026
 
