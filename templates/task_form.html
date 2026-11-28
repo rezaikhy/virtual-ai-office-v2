@@ -35,12 +35,46 @@
     </select>
     <small class="muted">Agen memakai level ini saat mengerjakan lewat Claude Code (kuota langganan Pro, tanpa API berbayar).</small></label>
   {% if not task %}
+  {% set rutin = form.kind == 'routine' %}
   <fieldset class="mode-picker">
-    <legend>Setelah disimpan</legend>
+    <legend>Jenis tugas</legend>
+    <label class="mode"><input type="radio" name="kind" value="once" data-kind {{ 'checked' if not rutin }}>
+      <span><strong>Sekali</strong><small>Tugas biasa, satu kali.</small></span></label>
+    <label class="mode"><input type="radio" name="kind" value="routine" data-kind {{ 'checked' if rutin }}>
+      <span><strong>Rutin terjadwal</strong><small>Dibuat otomatis tiap hari &amp; jam yang dipilih.</small></span></label>
+  </fieldset>
+
+  <fieldset class="schedule-box" data-schedule {{ '' if rutin else 'disabled hidden' }}>
+    <legend>Jadwal</legend>
+    <label><span>Jam mulai <span class="req">*</span></span>
+      <input type="time" name="start_time" required value="{{ form.start_time or '08:00' }}"></label>
+    <fieldset class="day-picker">
+      <legend>Hari <span class="req">*</span> <small class="muted">(pilih satu atau beberapa)</small></legend>
+      {% for name in S.DAYS %}
+      <label class="day"><input type="checkbox" name="days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in selected_days }}><span>{{ name }}</span></label>
+      {% endfor %}
+      <div class="day-shortcuts">
+        <button type="button" class="link-btn" data-days="0,1,2,3,4,5,6">Setiap hari</button>
+        <button type="button" class="link-btn" data-days="0,1,2,3,4">Senin–Jumat</button>
+        <button type="button" class="link-btn" data-days="5,6">Akhir pekan</button>
+        <button type="button" class="link-btn" data-days="">Kosongkan</button>
+      </div>
+    </fieldset>
+    <fieldset class="mode-picker">
+      <legend>Aksi saat waktunya tiba</legend>
+      <label class="mode"><input type="radio" name="mode" value="manual" {{ 'checked' if (form.mode or 'manual') == 'manual' }}>
+        <span><strong>Manual</strong><small>Tugas dibuat di antrean + pop-up notifikasi.</small></span></label>
+      <label class="mode"><input type="radio" name="mode" value="auto" {{ 'checked' if form.mode == 'auto' }}>
+        <span><strong>Otomatis</strong><small>Tugas dibuat + pop-up, lalu agen langsung mengerjakan (kuota Pro).</small></span></label>
+    </fieldset>
+  </fieldset>
+
+  <fieldset class="mode-picker">
+    <legend>Mulai</legend>
     <label class="mode"><input type="radio" name="run_now" value="0" {{ 'checked' if form.run_now != '1' }}>
-      <span><strong>Masuk antrean</strong><small>Tugas menunggu; dikerjakan nanti oleh agen atau lewat tombol "Kerjakan dengan Claude".</small></span></label>
+      <span><strong>Sesuai jadwal / masuk antrean</strong><small>Tugas sekali menunggu di antrean; tugas rutin pertama kali jalan saat jam &amp; hari terpilih tiba.</small></span></label>
     <label class="mode"><input type="radio" name="run_now" value="1" {{ 'checked' if form.run_now == '1' }}>
-      <span><strong>Langsung kerjakan sekarang</strong><small>Agen langsung mengerjakan dengan Claude saat disimpan (memakai kuota Pro).</small></span></label>
+      <span><strong>Mulai sekarang</strong><small>Langsung dijalankan saat disimpan (memakai kuota Pro bila agen mengerjakan); tugas rutin berikutnya tetap ikut jadwal.</small></span></label>
   </fieldset>
   {% endif %}
   <div class="actions">

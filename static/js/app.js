@@ -172,6 +172,16 @@
     });
   });
 
+  // Form Tugas Baru: tampilkan jadwal hanya untuk jenis "Rutin terjadwal"
+  const schedule = document.querySelector("[data-schedule]");
+  document.querySelectorAll("[data-kind]").forEach((r) => {
+    r.addEventListener("change", () => {
+      const on = r.checked && r.value === "routine";
+      schedule.hidden = !on;
+      schedule.disabled = !on;
+    });
+  });
+
   // Muat ulang otomatis selama Claude sedang mengerjakan tugas
   const auto = document.querySelector("[data-autorefresh]");
   if (auto) setTimeout(() => window.location.reload(), parseInt(auto.dataset.autorefresh, 10) * 1000);

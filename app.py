@@ -993,6 +993,8 @@ def task_new():
     try:
         form = {"department_id": request.args.get("dept", type=int),
                 "agent_id": request.args.get("agent", type=int)}
+        if request.method == "POST" and request.form.get("kind") == "routine":
+            return routine_form()       # tugas rutin dari form Tugas Baru
         if request.method == "POST":
             form = request.form
             try:
@@ -1019,7 +1021,8 @@ def task_new():
             except ValueError as exc:
                 flash(str(exc), "error")
         depts, agents = task_form_choices(con)
-        return render_template("task_form.html", task=None, form=form, depts=depts, agents=agents)
+        return render_template("task_form.html", task=None, form=form, depts=depts, agents=agents,
+                               selected_days={0, 1, 2, 3, 4})
     finally:
         con.close()
 
@@ -1172,7 +1175,7 @@ def routine_form(routine_id=None):
                 s.audit(con, g.user["id"], "routine_updated" if routine else "routine_created", "routine", rid,
                         {"title": data["title"], "days": data["days"], "time": data["start_time"], "mode": data["mode"]})
             flash("Tugas rutin disimpan.", "success")
-            if not routine and request.form.get("first_run") == "now":
+            if not routine and (request.form.get("first_run") == "now" or request.form.get("run_now") == "1"):
                 now = datetime.now()
                 created = load_routine(con, rid)
                 task_id = scheduler.trigger(DATABASE_PATH, con, created, now, g.user["id"], forced=True)

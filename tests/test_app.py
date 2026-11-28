@@ -610,6 +610,23 @@ class CreateRunDeleteTests(Base):
         self.assertIsNone(db().execute("SELECT 1 FROM task_runs WHERE task_id = ?", (tid2,)).fetchone())
         self.assertEqual(db().execute("SELECT status FROM tasks WHERE id = ?", (tid2,)).fetchone()[0], "queued")
 
+    def test_task_form_schedule_kind(self):
+        self.login_as(OWNER)
+        page = self.c.get("/tasks/new").get_data(as_text=True)
+        self.assertIn('name="start_time"', page)
+        self.assertIn('name="days"', page)
+        base = {"department_id": DATA_DEPT, "priority": "medium", "difficulty": "low",
+                "start_time": "07:30", "days": ["0", "2"], "mode": "manual", "kind": "routine"}
+        r = self.c.post("/tasks/new", data={**base, "title": "Rutin dari form tugas", "run_now": "0"})
+        self.assertIn("/routines", r.headers["Location"])
+        row = db().execute("SELECT * FROM routines WHERE title = 'Rutin dari form tugas'").fetchone()
+        self.assertEqual((row["start_time"], row["days"]), ("07:30", "0,2"))
+        self.assertEqual(db().execute("SELECT COUNT(*) FROM tasks WHERE routine_id = ?", (row["id"],)).fetchone()[0], 0)
+        r = self.c.post("/tasks/new", data={**base, "title": "Rutin mulai sekarang", "run_now": "1"})
+        tid = int(r.headers["Location"].split("/")[-1])
+        rid = db().execute("SELECT id FROM routines WHERE title = 'Rutin mulai sekarang'").fetchone()[0]
+        self.assertEqual(db().execute("SELECT routine_id FROM tasks WHERE id = ?", (tid,)).fetchone()[0], rid)
+
     def test_routine_first_run_now(self):
         self.login_as(OWNER)
         today = datetime.now().weekday()

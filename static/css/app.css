@@ -393,6 +393,9 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 .off-row td { opacity: .55; }
 .day-picker, .mode-picker { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .day-picker legend, .mode-picker legend { font-weight: 500; font-size: 13px; padding: 0 4px; }
+.schedule-box { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0; display: grid; gap: 12px; }
+.schedule-box[hidden] { display: none; }
+.schedule-box > legend { font-weight: 500; font-size: 13px; padding: 0 4px; }
 .day { flex-direction: row; }
 .day input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
 .day span { display: inline-block; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; font-weight: 500; }
