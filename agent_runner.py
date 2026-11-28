@@ -105,13 +105,57 @@ def call_claude(prompt, difficulty):
 
 
 def expire_stale(con):
-    """Tandai gagal pengerjaan yang macet (mis. server dimatikan saat berjalan)."""
+    """Tandai gagal pengerjaan/chat yang macet (mis. server dimatikan saat berjalan)."""
+    con.execute(
+        "UPDATE agent_messages SET status = 'failed', content = 'Terhenti (server dimatikan atau macet).'"
+        " WHERE status = 'pending' AND created_at < datetime('now', ?)",
+        (f"-{TIMEOUT_SECONDS + 120} seconds",),
+    )
     con.execute(
         "UPDATE task_runs SET status = 'failed', error = 'Terhenti (server dimatikan atau macet).',"
         " finished_at = CURRENT_TIMESTAMP WHERE status = 'running'"
         " AND started_at < datetime('now', ?)",
         (f"-{TIMEOUT_SECONDS + 120} seconds",),
     )
+
+
+def chat_prompt(agent, dept_name, history, tasks=()):
+    task_lines = [
+        f"- {t['title']}: {s.STATUS_LABELS[t['status']]}, progres {t['progress']}%"
+        f"{', deadline ' + s.fmt_dt(t['deadline'], utc=False) if t['deadline'] else ''}"
+        for t in tasks
+    ] or ["- (tidak ada tugas aktif)"]
+    lines = [
+        f"Anda adalah {agent['name']}, {agent['title'] or 'agen'} di departemen {dept_name} "
+        "pada kantor virtual milik Owner.",
+        f"Tanggung jawab Anda: {agent['description'] or '-'}",
+        "Tugas aktif Anda menurut sistem (data nyata, jangan mengarang angka lain):",
+        *task_lines,
+        "Balas pesan terakhir Owner secara singkat, ramah, dan profesional dalam Bahasa Indonesia, "
+        "sesuai peran Anda. Anda tidak bisa menjalankan tindakan di sistem atau mengakses file/internet; "
+        "jika Owner ingin pekerjaan dikerjakan, sarankan memakai tombol 'Berikan Tugas'.",
+        "", "Percakapan:",
+    ]
+    for m in history:
+        lines.append(f"{'Owner' if m['role'] == 'user' else agent['name']}: {m['content']}")
+    lines.append(f"{agent['name']}:")
+    return "\n".join(lines)
+
+
+def start_chat(db_path, reply_id, prompt):
+    """Balasan chat agen dengan Claude Haiku (paling hemat kuota), di thread latar."""
+    def work():
+        with _lock:
+            ok, text = call_claude(prompt, "low")
+        con = s.connect(db_path)
+        try:
+            with con:
+                con.execute("UPDATE agent_messages SET content = ?, status = ? WHERE id = ?",
+                            (text, "done" if ok else "failed", reply_id))
+        finally:
+            con.close()
+
+    threading.Thread(target=work, daemon=True, name=f"agent-chat-{reply_id}").start()
 
 
 def start(db_path, run_id, task_id, prompt, difficulty, actor_id, notify_ids, link):

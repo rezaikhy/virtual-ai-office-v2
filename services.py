@@ -27,7 +27,11 @@ DIFFICULTY = {
     "high": {"label": "Profesional / Berat", "model": "Claude Opus", "model_id": "claude-opus-5-5"},
 }
 APPROVAL_LABELS = {"pending": "Menunggu Persetujuan", "approved": "Disetujui", "rejected": "Ditolak"}
-COLORS = ("blue", "violet", "orange", "green", "rose", "cyan", "indigo", "purple", "pink", "amber")
+COLORS = ("blue", "violet", "orange", "green", "rose", "cyan", "indigo", "purple", "pink", "amber",
+          "teal", "slate")
+# Urutan tahapan pekerjaan untuk ditampilkan di profil agen.
+STAGES = [("queued", "Menunggu"), ("in_progress", "Diproses"),
+          ("waiting_approval", "Persetujuan"), ("done", "Selesai")]
 
 # Transisi status yang boleh dilakukan akun Agent pada tugasnya sendiri.
 AGENT_TRANSITIONS = {

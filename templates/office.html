@@ -26,5 +26,6 @@
   {% endfor %}
 </div>
 {% include "_room_drawer.html" %}
+{% include "_agent_modal.html" %}
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/office.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/agent-modal.js') }}"></script><script src="{{ url_for('static', filename='js/office.js') }}"></script>{% endblock %}

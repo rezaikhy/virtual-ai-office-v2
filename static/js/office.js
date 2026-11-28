@@ -1,4 +1,5 @@
 // Peta kantor 2D isometrik: digambar sebagai SVG dari data /api/office.
+// Semua status/angka berasal dari database; animasi hanya hiasan visual.
 (function () {
   "use strict";
   const NS = "http://www.w3.org/2000/svg";
@@ -13,14 +14,15 @@
     rose: ["#f43f5e", "#ffd9e0", "#ffb8c5"], cyan: ["#06a5c4", "#cdf2f9", "#a3e5f2"],
     indigo: ["#4f5bd5", "#dadfff", "#bcc4ff"], purple: ["#a855f7", "#ecdcff", "#d8bbff"],
     pink: ["#e64596", "#ffd8ea", "#ffb6d6"], amber: ["#e9a23b", "#ffeccb", "#ffdba0"],
+    teal: ["#0f9488", "#cdf1eb", "#a6e3d9"], slate: ["#52617a", "#e1e6ee", "#c7cfdc"],
   };
-  // Posisi ruangan [x, y, lebar, dalam] dalam sel; ruangan baru ditaruh otomatis di baris bawah.
+  // Posisi ruangan [x, y, lebar, dalam] dalam sel (grid 4x4). Ruangan baru ditaruh otomatis di bawah.
   const LAYOUT = {
-    content: [0, 0, 1, 1], research: [1, 0, 1, 1], finance: [2, 0, 1, 1], manager: [3, 0, 1, 1],
+    content: [0, 0, 1, 1], research: [1, 0, 1, 1], investment: [2, 0, 1, 1], finance: [3, 0, 1, 1],
     data: [0, 1, 1, 1], meeting: [1, 1, 2, 1], opportunity: [3, 1, 1, 1],
-    software: [0, 2, 1, 1], freelance: [1, 2, 1, 1], lounge: [2, 2, 2, 1],  // Lounge lebar & paling depan
+    software: [0, 2, 2, 1], qa: [2, 2, 1, 1], manager: [3, 2, 1, 1],
+    freelance: [0, 3, 1, 1], lounge: [1, 3, 3, 1],   // Lounge lebar & paling depan
   };
-  const SHIRT = { working: null, waiting: "#f29b1d", idle: "#7c8aa5" };
   const PALETTE_SHIRT = ["#3b82f6", "#e64596", "#22a55b", "#8b5cf6", "#f97316", "#06a5c4", "#4f5bd5", "#e9a23b"];
   let lounge = [];   // posisi kepala agen di Lounge, untuk gelembung obrolan
 
@@ -49,16 +51,27 @@
     return grp;
   }
 
-  function figure(g, x, y, z, shirt, status, name) {
+  // Avatar agen: label nama di atas kepala, bisa diklik untuk membuka profil.
+  function figure(g, x, y, z, shirt, agent) {
     const [sx, sy] = P(x, y, z);
-    const f = el("g", { class: "agent-fig " + status }, g);
-    el("title", {}, f).textContent = name;
+    const f = el("g", { class: "agent-fig " + agent.status, tabindex: "0", role: "button", "data-agent-id": agent.id }, g);
+    f.setAttribute("aria-label", `${agent.name}, ${agent.title || "agen"}: ${agent.status_label}. Buka profil.`);
+    el("title", {}, f).textContent = `${agent.name} — ${agent.status_label}`;
     el("ellipse", { cx: sx, cy: sy + 1, rx: 9, ry: 3.6, fill: "rgba(20,35,70,.18)" }, f);
     const body = el("g", { class: "body" }, f);
     el("rect", { x: sx - 7.5, y: sy - 22, width: 15, height: 21, rx: 6.5, fill: shirt }, body);
     el("circle", { cx: sx, cy: sy - 28.5, r: 6.8, fill: "#f6cfae" }, body);
     el("path", { d: `M${sx - 7} ${sy - 29.5} a7 7 0 0 1 14 0 q-7 -3.2 -14 0z`, fill: "#3a2b26" }, body);
-    return { g: f, x: sx, y: sy - 37 };
+    el("text", { class: "name-tag", x: sx, y: sy - 39, "text-anchor": "middle" }, f).textContent = agent.name;
+    const open = (e) => {
+      e.stopPropagation();
+      if (window.openAgentProfile) window.openAgentProfile(agent.id, f);
+    };
+    f.addEventListener("click", open);
+    f.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); }
+    });
+    return { g: f, x: sx, y: sy - 50 };
   }
 
   // Obrolan santai agen di Lounge: teks tetap di sisi klien, tanpa memanggil AI.
@@ -74,19 +87,16 @@
     const layer = el("g", { class: "chatter", "aria-hidden": "true" }, svg);
     const say = () => {
       layer.replaceChildren();
-      const picks = people.length > 1 ? 2 : 1;
-      const used = new Set();
-      for (let i = 0; i < picks; i++) {
-        let p;
-        do { p = people[Math.floor(Math.random() * people.length)]; } while (used.has(p) && used.size < people.length);
-        used.add(p);
+      const picks = Math.min(people.length, people.length > 6 ? 3 : 2);
+      const shuffled = people.slice().sort(() => Math.random() - 0.5).slice(0, picks);
+      shuffled.forEach((p) => {
         const text = CHATTER[Math.floor(Math.random() * CHATTER.length)];
         const w = text.length * 6.4 + 18;
         const b = el("g", { class: "bubble" }, layer);
-        el("rect", { x: p.x - w / 2, y: p.y - 24, width: w, height: 21, rx: 10, fill: "#ffffff", stroke: "#d9dfeb" }, b);
-        el("path", { d: `M${p.x - 4} ${p.y - 3.5} l4 6 l4 -6z`, fill: "#ffffff", stroke: "#d9dfeb" }, b);
-        el("text", { x: p.x, y: p.y - 9.5, "text-anchor": "middle" }, b).textContent = text;
-      }
+        el("rect", { x: p.x - w / 2, y: p.y - 22, width: w, height: 21, rx: 10, fill: "#ffffff", stroke: "#d9dfeb" }, b);
+        el("path", { d: `M${p.x - 4} ${p.y - 1.5} l4 6 l4 -6z`, fill: "#ffffff", stroke: "#d9dfeb" }, b);
+        el("text", { x: p.x, y: p.y - 7.5, "text-anchor": "middle" }, b).textContent = text;
+      });
     };
     say();
     chatTimer = setInterval(say, 3200);
@@ -100,14 +110,16 @@
     el("circle", { cx: sx + 3, cy: sy - 9, r: 3.2, fill: "#4bb466" }, g);
   }
 
+  // Meja agen; agen yang sedang bekerja duduk di mejanya.
   function desk(g, x, y, agent, accent) {
-    box(g, x + 0.9, y + 1.9, 0, 1.1, 1.1, 0.8, "#5b6478");                  // kursi
-    box(g, x, y, 0, 2.9, 1.5, 1.2, "#f7f8fb");                              // meja
-    box(g, x + 0.8, y + 0.15, 1.2, 1.4, 0.25, 1.15, "#2b3448");             // monitor
+    const off = agent && !agent.is_active;
+    box(g, x + 0.9, y + 1.9, 0, 1.1, 1.1, 0.8, off ? "#9aa3b5" : "#5b6478");   // kursi
+    box(g, x, y, 0, 2.9, 1.5, 1.2, "#f7f8fb");                                 // meja
+    box(g, x + 0.8, y + 0.15, 1.2, 1.4, 0.25, 1.15, "#2b3448");                // monitor
     if (agent && agent.status === "working") {
       el("polygon", { points: pts([[x + 0.9, y + 0.4, 1.35], [x + 2.1, y + 0.4, 1.35], [x + 2.1, y + 0.4, 2.2], [x + 0.9, y + 0.4, 2.2]]), fill: "#7fb2ff", class: "screen-glow" }, g);
+      figure(g, x + 1.45, y + 2.5, 0.6, accent, agent);
     }
-    if (agent && agent.status === "working") figure(g, x + 1.45, y + 2.5, 0.6, accent, "working", agent.name + " — " + agent.status_label);
   }
 
   let labelTop = 0;
@@ -127,6 +139,39 @@
     el("text", { x: cx - cw / 2 + 19, y: cy + 29 }, c).textContent = txt;
   }
 
+  function drawLounge(inner, room, x0, y0, W, D) {
+    // furnitur di sepanjang dinding belakang + meja ping-pong & meja kopi
+    box(inner, x0 + 0.6, y0 + 0.6, 0, 5.5, 1.5, 1.0, "#c9b79c");                 // sofa
+    box(inner, x0 + 0.6, y0 + 0.6, 1.0, 5.5, 0.45, 0.9, "#b9a586");
+    const pingpong = [x0 + W - 9.5, y0 + 4.0, 3.4, 2.0];
+    box(inner, pingpong[0], pingpong[1], 0, pingpong[2], pingpong[3], 1.0, "#2f8f5b");
+    el("polygon", { points: pts([[pingpong[0] + 1.7, pingpong[1], 1.0], [pingpong[0] + 1.7, pingpong[1] + 2, 1.0], [pingpong[0] + 1.7, pingpong[1] + 2, 1.4], [pingpong[0] + 1.7, pingpong[1], 1.4]]), fill: "#ffffff", opacity: 0.85 }, inner);
+    const coffee = [x0 + 9.5, y0 + 4.2, 3.0, 2.2];
+    box(inner, coffee[0], coffee[1], 0, coffee[2], coffee[3], 0.8, "#f2ede6");
+    box(inner, coffee[0] + 0.8, coffee[1] + 0.4, 0.8, 1.4, 1.4, 0.15, "#3a2b26");
+    box(inner, x0 + W - 2.2, y0 + 0.6, 0, 1.5, 0.9, 2.2, "#4b5568");              // arcade
+    el("polygon", { points: pts([[x0 + W - 2.0, y0 + 1.5, 1.2], [x0 + W - 1.0, y0 + 1.5, 1.2], [x0 + W - 1.0, y0 + 1.5, 1.9], [x0 + W - 2.0, y0 + 1.5, 1.9]]), fill: "#8fd3ff", class: "screen-glow" }, inner);
+    plant(inner, x0 + 0.2, y0 + D - 1.2, 0);
+    plant(inner, x0 + 8.2, y0 + 0.4, 0);
+
+    // titik berdiri: dua baris, melewati furnitur
+    const blocked = [pingpong, coffee].map(([bx, by, bw, bd]) => [bx - 1, by - 1, bw + 2, bd + 2]);
+    const spots = [];
+    for (const [row, dy] of [3.0, 5.4, 7.8].entries()) {
+      for (let dx = 1.4 + (row % 2) * 1.15; dx < W - 0.8; dx += 2.3) {
+        const px = x0 + dx, py = y0 + dy;
+        if (!blocked.some(([bx, by, bw, bd]) => px > bx && px < bx + bw && py > by && py < by + bd)) spots.push([px, py]);
+      }
+    }
+    // sebar agen merata di seluruh Lounge, lalu gambar dari belakang ke depan
+    const n = Math.min(room.agents.length, spots.length);
+    const picked = room.agents.slice(0, n).map((a, i) => [a, i, spots[Math.floor(i * spots.length / n)]]);
+    picked.sort((p, q) => (p[2][0] + p[2][1]) - (q[2][0] + q[2][1]));
+    picked.forEach(([a, i, [px, py]]) => {
+      lounge.push(figure(inner, px, py, 0, PALETTE_SHIRT[i % PALETTE_SHIRT.length], a));
+    });
+  }
+
   function drawRoom(svg, room, rect, onOpen) {
     const [cx0, cy0, cw, ch] = rect;
     const x0 = cx0 * CELL + GAP, y0 = cy0 * CELL + GAP;
@@ -135,48 +180,30 @@
 
     const g = el("g", { class: "room", tabindex: "0", role: "button", "data-slug": room.slug }, svg);
     g.setAttribute("aria-label", `${room.name}: ${room.agents.length} agen, ${room.task_count} tugas aktif. Tekan Enter untuk detail.`);
-    // dinding belakang (kiri & kanan)
     el("polygon", { points: pts([[x0, y0, 0], [x0, y0 + D, 0], [x0, y0 + D, WALL], [x0, y0, WALL]]), fill: wall, opacity: 0.85 }, g);
     el("polygon", { points: pts([[x0, y0, 0], [x0 + W, y0, 0], [x0 + W, y0, WALL], [x0, y0, WALL]]), fill: shade(wall, 10), opacity: 0.9 }, g);
     el("polygon", { class: "floor", points: pts([[x0, y0, 0], [x0 + W, y0, 0], [x0 + W, y0 + D, 0], [x0, y0 + D, 0]]), fill: floor }, g);
-    // dinding depan rendah (kaca)
     el("polygon", { points: pts([[x0, y0 + D, 0], [x0 + W, y0 + D, 0], [x0 + W, y0 + D, 0.7], [x0, y0 + D, 0.7]]), fill: "#ffffff", opacity: 0.55 }, g);
     el("polygon", { points: pts([[x0 + W, y0, 0], [x0 + W, y0 + D, 0], [x0 + W, y0 + D, 0.7], [x0 + W, y0, 0.7]]), fill: "#ffffff", opacity: 0.45 }, g);
 
     const inner = el("g", {}, g);
     if (room.slug === "meeting") {
       box(inner, x0 + 3, y0 + 3.2, 0, W - 6, 2.6, 1.0, "#fbfbfd");
-      const seats = room.agents.slice(0, 8);
-      seats.forEach((a, i) => {
+      room.agents.slice(0, 8).forEach((a, i) => {
         const sx = x0 + 3.6 + (i % 4) * ((W - 7) / 3);
-        figure(inner, sx, i < 4 ? y0 + 2.4 : y0 + 7, 0.3, SHIRT.waiting, "waiting", a.name + " — " + a.status_label);
+        figure(inner, sx, i < 4 ? y0 + 2.4 : y0 + 7, 0.3, "#f29b1d", a);
       });
       plant(inner, x0 + 0.6, y0 + 0.6, 0);
     } else if (room.slug === "lounge") {
-      // sofa di dinding belakang, meja game di tengah, agen berkumpul mengelilinginya
-      box(inner, x0 + 0.6, y0 + 0.6, 0, 5.5, 1.5, 1.0, "#c9b79c");               // sofa
-      box(inner, x0 + 0.6, y0 + 0.6, 1.0, 5.5, 0.45, 0.9, "#b9a586");
-      box(inner, x0 + 2.0, y0 + 4.2, 0, 3.4, 2.0, 1.0, "#2f8f5b");               // meja ping-pong
-      el("polygon", { points: pts([[x0 + 3.7, y0 + 4.2, 1.0], [x0 + 3.7, y0 + 6.2, 1.0], [x0 + 3.7, y0 + 6.2, 1.4], [x0 + 3.7, y0 + 4.2, 1.4]]), fill: "#ffffff", opacity: 0.85 }, inner);
-      box(inner, x0 + 11, y0 + 3.6, 0, 3.0, 3.0, 0.8, "#f2ede6");                // meja kopi/papan game
-      box(inner, x0 + 11.8, y0 + 4.4, 0.8, 1.4, 1.4, 0.15, "#3a2b26");
-      box(inner, x0 + W - 2.2, y0 + 0.6, 0, 1.5, 0.9, 2.2, "#4b5568");          // mesin arcade
-      el("polygon", { points: pts([[x0 + W - 2.0, y0 + 1.5, 1.2], [x0 + W - 1.0, y0 + 1.5, 1.2], [x0 + W - 1.0, y0 + 1.5, 1.9], [x0 + W - 2.0, y0 + 1.5, 1.9]]), fill: "#8fd3ff", class: "screen-glow" }, inner);
-      plant(inner, x0 + 0.2, y0 + D - 1.2, 0);
-      plant(inner, x0 + 8.2, y0 + 0.4, 0);
-      // dua kelompok: main ping-pong dan ngobrol di meja kopi
-      const spots = [[1.2, 5.2], [6.2, 5.2], [3.7, 7.6], [10.2, 3.0], [14.8, 4.4], [12.4, 7.6], [10.2, 6.6], [15.2, 7.0]];
-      room.agents.slice(0, spots.length).forEach((a, i) => {
-        const [dx, dy] = spots[i];
-        lounge.push(figure(inner, x0 + dx, y0 + dy, 0, PALETTE_SHIRT[i % PALETTE_SHIRT.length], "idle", a.name + " — " + a.status_label));
-      });
+      drawLounge(inner, room, x0, y0, W, D);
     } else {
-      // meja per agen (maks 4 terlihat); agen bekerja duduk di mejanya
-      const desks = Math.max(1, Math.min(4, room.agents.length));
-      const cols = desks > 2 ? 2 : desks;
-      for (let i = 0; i < desks; i++) {
-        const dx = x0 + 1.2 + (i % cols) * (W / cols);
-        const dy = y0 + 1.2 + Math.floor(i / cols) * 4.2;
+      // satu meja per agen departemen, sebanyak yang muat di ruangan
+      const cols = Math.max(1, Math.floor(W / 4.6));
+      const rows = Math.max(1, Math.floor((D - 0.4) / 2.85));
+      const n = Math.max(1, Math.min(cols * rows, room.agents.length));
+      for (let i = 0; i < n; i++) {
+        const dx = x0 + 0.9 + (i % cols) * (W / cols);
+        const dy = y0 + 0.4 + Math.floor(i / cols) * 2.85;
         desk(inner, dx, dy, room.agents[i], accent);
       }
       plant(inner, x0 + 0.15, y0 + D - 1.1, 0);
@@ -187,7 +214,7 @@
     const open = () => onOpen(room, g);
     g.addEventListener("click", open);
     g.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+      if (e.target === g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); }
     });
   }
 
@@ -198,12 +225,11 @@
     const rects = [];
     let extra = 0;
     data.rooms.forEach((room) => {
-      const r = LAYOUT[room.slug] || [extra % 4, 3 + Math.floor(extra++ / 4), 1, 1];
+      const r = LAYOUT[room.slug] || [extra % 4, 4 + Math.floor(extra++ / 4), 1, 1];
       rects.push([room, r]);
     });
     const maxX = Math.max(...rects.map(([, r]) => r[0] + r[2])) * CELL;
     const maxY = Math.max(...rects.map(([, r]) => r[1] + r[3])) * CELL;
-    // pelat dasar gedung
     const base = el("g", {}, svg);
     el("polygon", { points: pts([[-0.6, -0.6, 0], [maxX + 0.6, -0.6, 0], [maxX + 0.6, maxY + 0.6, 0], [-0.6, maxY + 0.6, 0]]), fill: "#f4f6fa" }, base);
     el("polygon", { points: pts([[-0.6, maxY + 0.6, 0], [maxX + 0.6, maxY + 0.6, 0], [maxX + 0.6, maxY + 0.6, -1.4], [-0.6, maxY + 0.6, -1.4]]), fill: "#cfd6e4" }, base);
@@ -221,10 +247,11 @@
   }
 
   // ---------- drawer detail ruangan ----------
-  function li(list, text, sub, href, badgeCls, badgeText) {
+  function li(list, text, sub, href, badgeCls, badgeText, onClick) {
     const item = document.createElement("li");
     const a = document.createElement(href ? "a" : "span");
     if (href) a.href = href;
+    if (onClick) a.addEventListener("click", (e) => { e.preventDefault(); onClick(a); });
     const span = document.createElement("span");
     const strong = document.createElement("strong");
     strong.textContent = text;
@@ -252,7 +279,10 @@
     };
     drawer.addEventListener("click", (e) => { if (e.target === drawer) close(); });
     drawer.querySelector("[data-close]").addEventListener("click", close);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !drawer.hidden) close(); });
+    document.addEventListener("keydown", (e) => {
+      const modal = document.getElementById("agent-modal");
+      if (e.key === "Escape" && !drawer.hidden && (!modal || modal.hidden)) close();
+    });
 
     return function open(room, node, pending) {
       lastFocus = node;
@@ -266,8 +296,10 @@
       drawer.querySelector("[data-room-desc]").textContent = room.description || "";
       const agents = drawer.querySelector("[data-room-agents]");
       agents.replaceChildren();
-      room.agents.forEach((a) => li(agents, a.name, a.title + (a.model ? " · " + a.model : ""), a.url, "ag-" + a.status, a.status_label));
-      if (!room.agents.length) li(agents, room.slug === "lounge" ? "Tidak ada agen siaga" : "Belum ada agen", "", null);
+      room.agents.forEach((a) => li(agents, a.name, a.title + (a.model ? " · " + a.model : ""), a.url,
+        "ag-" + a.status, a.status_label,
+        window.openAgentProfile ? (anchor) => window.openAgentProfile(a.id, anchor) : null));
+      if (!room.agents.length) li(agents, room.slug === "lounge" ? "Tidak ada agen yang santai" : "Belum ada agen", "", null);
       const tasks = drawer.querySelector("[data-room-tasks]");
       tasks.replaceChildren();
       room.tasks.forEach((t) => li(tasks, t.title, (t.agent ? "PIC: " + t.agent : "Belum ada PIC") + " · " + t.model, t.url, "st-" + t.status, t.status_label));
@@ -307,9 +339,14 @@
       }
     }
     await load();
+    window.reloadOfficeMap = load;
     const every = parseInt(document.body.dataset.refresh || "0", 10);
     if (every > 0) {
-      setInterval(() => { if (drawer && !drawer.hidden) return; load(); }, every * 1000);
+      setInterval(() => {
+        const modal = document.getElementById("agent-modal");
+        if ((drawer && !drawer.hidden) || (modal && !modal.hidden)) return;
+        load();
+      }, every * 1000);
     }
   }
 

@@ -419,6 +419,7 @@ def api_office():
                 "status": a["status"], "status_label": s.AGENT_STATUS_LABELS[a["status"]],
                 "home": a["dept_slug"], "url": url_for("agent_detail", agent_id=a["id"]),
                 "model": s.DIFFICULTY[a["cur_difficulty"]]["model"] if a["cur_difficulty"] else None,
+                "is_active": bool(a["is_active"]),
             } for a in members],
             "tasks": [{
                 "id": t["id"], "title": t["title"], "status": t["status"],
@@ -540,12 +541,7 @@ def agent_detail(agent_id):
         tasks = con.execute(
             "SELECT t.* FROM tasks t WHERE t.agent_id = ? ORDER BY t.id DESC LIMIT 50", (agent_id,)
         ).fetchall() if own else []
-        history = recent_activity(
-            con, 20,
-            "((l.entity_type = 'agent' AND l.entity_id = ?) OR (l.entity_type = 'task' AND l.entity_id IN"
-            " (SELECT CAST(id AS TEXT) FROM tasks WHERE agent_id = ?)))",
-            (str(agent_id), agent_id),
-        ) if own else []
+        history = recent_activity(con, 20, AGENT_HISTORY_WHERE, (str(agent_id), agent_id)) if own else []
         summary = agent_summary(con, agent)
     return render_template("agent_detail.html", agent=agent, tasks=tasks, history=history,
                            summary=summary, can_see_tasks=own)
@@ -614,6 +610,119 @@ def agent_delete(agent_id):
         s.audit(con, g.user["id"], "agent_deleted", "agent", agent_id, {"name": agent["name"]})
     flash("Agen dihapus.", "success")
     return redirect(url_for("agents_page"))
+
+
+STAGE_INDEX = {key: i for i, (key, _) in enumerate(s.STAGES)}
+AGENT_HISTORY_WHERE = (
+    "((l.entity_type = 'agent' AND l.entity_id = ?) OR (l.entity_type = 'task' AND l.entity_id IN"
+    " (SELECT CAST(id AS TEXT) FROM tasks WHERE agent_id = ?)))"
+)
+
+
+@app.get("/api/agents/<int:agent_id>")
+def api_agent(agent_id):
+    """Profil agen untuk popup di Beranda dan Kantor Virtual (data aktual dari database)."""
+    with get_db() as con:
+        rows = agents_with_status(con, "a.id = ?", (agent_id,))
+        if not rows:
+            abort(404)
+        a = rows[0]
+        own = g.is_owner or g.user["agent_id"] == agent_id
+        tasks, history = [], []
+        if own:
+            tasks = con.execute(
+                "SELECT * FROM tasks WHERE agent_id = ? AND status IN ('queued', 'in_progress', 'waiting_approval')"
+                " ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'waiting_approval' THEN 1 ELSE 2 END, id DESC"
+                " LIMIT 10",
+                (agent_id,),
+            ).fetchall()
+            history = recent_activity(con, 8, AGENT_HISTORY_WHERE, (str(agent_id), agent_id))
+        summary = agent_summary(con, a)
+    return jsonify({
+        "id": a["id"], "name": a["name"], "title": a["title"], "description": a["description"],
+        "initials": a["initials"], "status": a["status"], "status_label": s.AGENT_STATUS_LABELS[a["status"]],
+        "is_active": bool(a["is_active"]),
+        "model": s.DIFFICULTY[a["cur_difficulty"]]["model"] if a["cur_difficulty"] else None,
+        "dept": {"id": a["department_id"], "name": a["dept_name"], "color": a["dept_color"],
+                 "url": url_for("department_detail", dept_id=a["department_id"])},
+        "url": url_for("agent_detail", agent_id=a["id"]),
+        "can_see_tasks": own, "can_manage": g.is_owner,
+        "queued": summary["queued"], "done_today": summary["done_today"],
+        "stages": [label for _, label in s.STAGES],
+        "tasks": [{
+            "id": t["id"], "title": t["title"], "status": t["status"],
+            "status_label": s.STATUS_LABELS[t["status"]], "progress": t["progress"],
+            "priority": s.PRIORITY_LABELS[t["priority"]], "model": s.DIFFICULTY[t["difficulty"]]["model"],
+            "deadline": s.fmt_dt(t["deadline"], utc=False) if t["deadline"] else "-",
+            "stage": STAGE_INDEX.get(t["status"], -1), "url": url_for("task_detail", task_id=t["id"]),
+        } for t in tasks],
+        "history": [{"text": h["text"], "when": h["when"], "kind": h["kind"]} for h in history],
+    })
+
+
+@app.get("/api/agents/<int:agent_id>/chat")
+@owner_required
+def api_agent_chat(agent_id):
+    with get_db() as con:
+        if not con.execute("SELECT 1 FROM agents WHERE id = ?", (agent_id,)).fetchone():
+            abort(404)
+        agent_runner.expire_stale(con)
+        rows = con.execute(
+            "SELECT id, role, content, status, created_at FROM agent_messages WHERE agent_id = ?"
+            " ORDER BY id DESC LIMIT 30",
+            (agent_id,),
+        ).fetchall()[::-1]
+    ready = agent_runner.auth_check()
+    return jsonify({
+        "messages": [{"id": m["id"], "role": m["role"], "content": m["content"], "status": m["status"],
+                      "time": s.fmt_time(m["created_at"])} for m in rows],
+        "pending": any(m["status"] == "pending" for m in rows),
+        "ready": ready[0], "ready_message": ready[1],
+    })
+
+
+@app.post("/api/agents/<int:agent_id>/chat")
+@owner_required
+def api_agent_chat_send(agent_id):
+    """Owner chat dengan agen; balasan via Claude Code CLI akun langganan (tanpa API berbayar)."""
+    text = request.form.get("message", "").strip()
+    if not text or len(text) > 2000:
+        return jsonify({"error": "Pesan wajib diisi (maksimal 2000 karakter)."}), 400
+    ok, msg = agent_runner.auth_check(force=True)
+    if not ok:
+        return jsonify({"error": msg}), 409
+    con = get_db()
+    agent = con.execute(
+        "SELECT a.*, d.name AS dept_name FROM agents a JOIN departments d ON d.id = a.department_id"
+        " WHERE a.id = ?",
+        (agent_id,),
+    ).fetchone()
+    if agent is None:
+        abort(404)
+    if not agent["is_active"]:
+        return jsonify({"error": "Agen sedang nonaktif."}), 409
+    agent_runner.expire_stale(con)
+    if con.execute("SELECT 1 FROM agent_messages WHERE agent_id = ? AND status = 'pending'", (agent_id,)).fetchone():
+        return jsonify({"error": "Agen masih membalas pesan sebelumnya."}), 409
+    with con:
+        con.execute("INSERT INTO agent_messages (agent_id, user_id, role, content) VALUES (?, ?, 'user', ?)",
+                    (agent_id, g.user["id"], text))
+        reply_id = con.execute(
+            "INSERT INTO agent_messages (agent_id, role, status) VALUES (?, 'agent', 'pending')", (agent_id,)
+        ).lastrowid
+    history = con.execute(
+        "SELECT role, content FROM agent_messages WHERE agent_id = ? AND status = 'done'"
+        " ORDER BY id DESC LIMIT 12",
+        (agent_id,),
+    ).fetchall()[::-1]
+    tasks = con.execute(
+        "SELECT title, status, progress, deadline FROM tasks WHERE agent_id = ?"
+        " AND status IN ('queued', 'in_progress', 'waiting_approval') ORDER BY id DESC LIMIT 10",
+        (agent_id,),
+    ).fetchall()
+    agent_runner.start_chat(DATABASE_PATH, reply_id,
+                            agent_runner.chat_prompt(agent, agent["dept_name"], history, tasks))
+    return jsonify({"ok": True})
 
 
 def department_form_data():

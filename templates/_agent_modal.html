@@ -1,0 +1,69 @@
+{% from "_macros.html" import icon, csrf with context %}
+<div class="drawer modal" id="agent-modal" role="dialog" aria-modal="true" aria-labelledby="agent-modal-name" hidden>
+  <div class="drawer-panel">
+    <header class="agent-modal-head">
+      <span class="avatar lg" data-a-avatar></span>
+      <div class="who-block">
+        <h2 id="agent-modal-name" data-a-name></h2>
+        <small data-a-title></small>
+        <div class="chips">
+          <a class="room-chip" data-a-dept href="#"></a>
+          <span class="badge" data-a-status><i></i><span></span></span>
+          <span class="model" data-a-model hidden></span>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">{{ icon('close') }}</button>
+    </header>
+
+    <p class="muted" data-a-desc></p>
+    <div class="stat-row compact">
+      <div><b data-a-queued>0</b><small>Antrean</small></div>
+      <div><b data-a-active>0</b><small>Tugas aktif</small></div>
+      <div><b data-a-done>0</b><small>Selesai hari ini</small></div>
+    </div>
+
+    {% if is_owner %}
+    <div class="actions">
+      <button type="button" class="btn" data-a-tab="chat">{{ icon('activity') }}Chat Agent</button>
+      <button type="button" class="btn ghost" data-a-tab="task">{{ icon('plus') }}Berikan Tugas</button>
+      <a class="btn ghost" data-a-profile href="#">Profil lengkap {{ icon('arrow') }}</a>
+    </div>
+
+    <section class="a-panel" data-a-panel="chat" hidden>
+      <h3>Chat dengan <span data-a-name-inline></span></h3>
+      <p class="muted small">Dibalas Claude Haiku lewat Claude Code di komputer ini, memakai kuota langganan Anda (tanpa API berbayar).</p>
+      <ul class="chat-log" data-chat-log aria-live="polite"></ul>
+      <form class="chat-form" data-chat-form>
+        <label class="sr-only" for="chat-input">Pesan</label>
+        <textarea id="chat-input" name="message" rows="2" maxlength="2000" required placeholder="Tulis pesan…"></textarea>
+        <button class="btn" type="submit">Kirim</button>
+      </form>
+      <p class="small" data-chat-status></p>
+    </section>
+
+    <section class="a-panel" data-a-panel="task" hidden>
+      <h3>Berikan tugas ke <span data-a-name-inline></span></h3>
+      <form class="form" method="post" action="{{ url_for('task_new') }}">
+        {{ csrf() }}
+        <input type="hidden" name="department_id" data-a-dept-input>
+        <input type="hidden" name="agent_id" data-a-agent-input>
+        <label>Judul tugas <span class="req">*</span><input name="title" required maxlength="150"></label>
+        <label>Deskripsi<textarea name="description" rows="3" maxlength="2000"></textarea></label>
+        <div class="form-row">
+          <label>Prioritas
+            <select name="priority">{% for k, v in S.PRIORITY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == 'medium' }}>{{ v }}</option>{% endfor %}</select></label>
+          <label>Kesulitan → level Claude
+            <select name="difficulty">{% for k, d in S.DIFFICULTY.items() %}<option value="{{ k }}" {{ 'selected' if k == 'medium' }}>{{ d.label }} → {{ d.model }}</option>{% endfor %}</select></label>
+        </div>
+        <label>Deadline<input type="datetime-local" name="deadline"></label>
+        <div class="actions"><button class="btn" type="submit">Simpan ke Tugas &amp; Antrean</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    <h3>Pekerjaan aktif</h3>
+    <div data-a-tasks></div>
+    <h3>Riwayat aktivitas</h3>
+    <ul class="mini-list" data-a-history></ul>
+  </div>
+</div>

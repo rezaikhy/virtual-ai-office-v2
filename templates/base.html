@@ -7,6 +7,7 @@
   <title>{% block title %}Beranda{% endblock %} · Virtual AI Office</title>
   <link rel="icon" href="{{ url_for('static', filename='img/logo.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
 </head>
 <body data-refresh="{{ prefs.refresh_seconds }}">
 {% include "_icons.html" %}

@@ -39,7 +39,7 @@ AGENT_USER = con.execute("INSERT INTO users (username, password_hash, role) VALU
                          (generate_password_hash(PASSWORD),)).lastrowid
 DATA_DEPT = con.execute("SELECT id FROM departments WHERE slug = 'data'").fetchone()[0]
 FIN_DEPT = con.execute("SELECT id FROM departments WHERE slug = 'finance'").fetchone()[0]
-AGENT = con.execute("SELECT id FROM agents WHERE name = 'Data Analyst'").fetchone()[0]
+AGENT = con.execute("SELECT id FROM agents WHERE name = 'Raka'").fetchone()[0]
 con.execute("UPDATE agents SET user_id = ? WHERE id = ?", (AGENT_USER, AGENT))
 con.commit()
 con.close()
@@ -336,6 +336,66 @@ class ClaudeRunTests(Base):
             self.assertFalse(REAL_AUTH_CHECK(force=True)[0])
             fake.stdout = '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}'
             self.assertTrue(REAL_AUTH_CHECK(force=True)[0])
+
+
+class RosterAndProfileTests(Base):
+    def test_roster_migration(self):
+        rows = {r["name"]: r for r in db().execute(
+            "SELECT a.name, a.title, a.is_active, d.slug FROM agents a JOIN departments d ON d.id = a.department_id")}
+        for name in ["Zahra", "Deny", "Raka", "Dina", "Zul", "Naya", "Maya", "Sonya", "Fatma", "Tom", "Reza",
+                     "Rina", "Fara", "Arya", "Luna", "Vino", "Reno", "Dara", "Sena", "Rio", "Niko", "Denis",
+                     "Kira", "Anton", "Research Analyst"]:
+            self.assertIn(name, rows)
+            self.assertEqual(rows[name]["is_active"], 1, name)
+        self.assertEqual(rows["Anton"]["slug"], "qa")
+        self.assertEqual(rows["Tom"]["slug"], "investment")
+        self.assertEqual(rows["Zahra"]["title"], "AI Manager / Chief of Staff")
+        self.assertEqual(rows["Virtual Assistant"]["is_active"], 0)
+        self.assertNotIn("Data Analyst", rows)  # diganti nama menjadi Raka (riwayat tetap)
+
+    def test_agent_profile_api(self):
+        tid = self.new_task(title="Profil aktif", difficulty="high")
+        self.login_as(OWNER)
+        a = self.c.get(f"/api/agents/{AGENT}").get_json()
+        self.assertEqual((a["name"], a["dept"]["name"], a["can_manage"]), ("Raka", "Data", True))
+        task = next(t for t in a["tasks"] if t["id"] == tid)
+        self.assertEqual((task["stage"], task["model"]), (0, "Claude Opus"))
+        self.assertEqual(a["stages"][0], "Menunggu")
+        # agen lain hanya melihat identitas, bukan tugas/riwayat
+        other = db().execute("SELECT id FROM agents WHERE name = 'Tom'").fetchone()[0]
+        self.login_as(AGENT_USER)
+        b = self.c.get(f"/api/agents/{other}").get_json()
+        self.assertEqual((b["can_see_tasks"], b["tasks"], b["history"], b["can_manage"]), (False, [], [], False))
+        self.assertTrue(self.c.get(f"/api/agents/{AGENT}").get_json()["can_see_tasks"])
+        self.assertEqual(self.c.get("/api/agents/999999").status_code, 404)
+        for page in ["/", "/office"]:
+            self.assertIn('id="agent-modal"', self.c.get(page).get_data(as_text=True))
+
+    def test_chat(self):
+        tom = db().execute("SELECT id FROM agents WHERE name = 'Tom'").fetchone()[0]
+        self.login_as(AGENT_USER)
+        self.assertEqual(self.c.get(f"/api/agents/{tom}/chat").status_code, 403)
+        self.assertEqual(self.c.post(f"/api/agents/{tom}/chat", data={"message": "hai"}).status_code, 403)
+        self.login_as(OWNER)
+        self.assertEqual(self.c.post(f"/api/agents/{tom}/chat", data={"message": "hai"}).status_code, 409)  # CLI belum siap
+        self.auth.return_value = (True, "ok")
+        self.assertEqual(self.c.post(f"/api/agents/{tom}/chat", data={"message": ""}).status_code, 400)
+        self.call.side_effect = None
+        self.call.return_value = (True, "Halo Owner, saya Tom.")
+        self.assertEqual(self.c.post(f"/api/agents/{tom}/chat", data={"message": "Apa kabar?"}).status_code, 200)
+        for _ in range(50):
+            data = self.c.get(f"/api/agents/{tom}/chat").get_json()
+            if not data["pending"]:
+                break
+            time.sleep(0.1)
+        self.assertEqual([m["role"] for m in data["messages"]][-2:], ["user", "agent"])
+        self.assertEqual(data["messages"][-1]["content"], "Halo Owner, saya Tom.")
+        prompt, level = self.call.call_args.args
+        self.assertEqual(level, "low")
+        self.assertIn("Tom", prompt)
+        self.assertIn("Tidak berwenang mengeksekusi transaksi", prompt)
+        va = db().execute("SELECT id FROM agents WHERE name = 'Virtual Assistant'").fetchone()[0]
+        self.assertEqual(self.c.post(f"/api/agents/{va}/chat", data={"message": "hai"}).status_code, 409)
 
 
 class MiscTests(Base):
