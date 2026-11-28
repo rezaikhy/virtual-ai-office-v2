@@ -358,7 +358,7 @@ class RosterAndProfileTests(Base):
         self.assertEqual(rows["Anton"]["slug"], "qa")
         self.assertEqual(rows["Tom"]["slug"], "investment")
         self.assertEqual(rows["Zahra"]["title"], "AI Manager / Chief of Staff")
-        self.assertEqual(rows["Virtual Assistant"]["is_active"], 1)   # aktif lagi sebagai asisten pengawas (006)
+        self.assertEqual(rows["Virtual Assistant"]["is_active"], 0)   # digabung ke Zahra (007)
         self.assertNotIn("Data Analyst", rows)  # diganti nama menjadi Raka (riwayat tetap)
 
     def test_agent_profile_api(self):
@@ -760,11 +760,44 @@ class SupervisorTests(Base):
         self.assertEqual(office.supervisor.review(str(DB)) , 0)      # tidak dobel
         note = db().execute("SELECT title FROM notifications WHERE user_id = ? AND title LIKE '%Telat sekali%'"
                             " ORDER BY id DESC", (OWNER,)).fetchone()
-        self.assertTrue(note["title"].startswith("Zahra & Virtual Assistant:"))
+        self.assertTrue(note["title"].startswith("Zahra:"))
         self.call.assert_not_called()                                 # tanpa kuota Claude
 
-    def test_va_is_supervisor_and_dashboard_card(self):
-        va = db().execute("SELECT id FROM agents WHERE title LIKE '%Virtual Assistant%'").fetchone()[0]
+    def test_zahra_sole_supervisor_and_dashboard_card(self):
+        ids = dict(db().execute("SELECT name, id FROM agents WHERE name IN ('Zahra', 'Virtual Assistant')").fetchall())
         self.login_as(OWNER)
-        self.assertTrue(self.c.get(f"/api/agents/{va}").get_json()["is_guard"])
+        self.assertTrue(self.c.get(f"/api/agents/{ids['Zahra']}").get_json()["is_guard"])
+        self.assertEqual([r["name"] for r in office.supervisor.supervisors(db())], ["Zahra"])
         self.assertIn("Pengawasan Agen", self.c.get("/").get_data(as_text=True))
+
+    def test_no_false_alarm_on_common_words(self):
+        tid = self.new_task(title="Rekap billing pelanggan")
+        with db() as con:
+            con.execute("INSERT INTO task_runs (task_id, model, difficulty, status, output, finished_at)"
+                        " VALUES (?, 'Claude Haiku', 'low', 'done',"
+                        " 'Rekap billing, tagihan, kartu kredit, dan API key pelanggan sudah dibuat.', CURRENT_TIMESTAMP)",
+                        (tid,))
+        self.assertFalse([f for f in office.supervisor.findings(db()) if f["link"] == f"/tasks/{tid}"])
+
+    def test_strict_cost_checks(self):
+        cg = office.cost_guard
+        tmp = TMP / "guard"
+        tmp.mkdir(exist_ok=True)
+        s1 = tmp / "settings.json"
+        s1.write_text(json.dumps({"apiKeyHelper": "x", "env": {"ANTHROPIC_API_KEY": "rahasia", "ANTHROPIC_MODEL": "y"}}))
+        s2 = tmp / "ok.json"
+        s2.write_text(json.dumps({"theme": "dark", "env": {"ANTHROPIC_MODEL": "y"}}))
+        bad = cg.check_claude_settings([s1])
+        self.assertFalse(bad["ok"])
+        self.assertIn("apiKeyHelper", bad["detail"])
+        self.assertNotIn("rahasia", bad["detail"])                   # nilai tidak pernah ditampilkan
+        self.assertTrue(cg.check_claude_settings([s2, tmp / "tidak-ada.json"])["ok"])
+        env = tmp / ".env"
+        env.write_text("SECRET_KEY=abc\nOFFICE_REMOTE=1\nOPENAI_API_KEY=sk-rahasia\n")
+        r = cg.check_dotenv(env)
+        self.assertFalse(r["ok"])
+        self.assertIn("OPENAI_API_KEY", r["detail"])
+        self.assertNotIn("sk-rahasia", r["detail"])
+        env.write_text("SECRET_KEY=abc\nOFFICE_REMOTE=1\n")
+        self.assertTrue(cg.check_dotenv(env)["ok"])
+        self.assertTrue(cg.check_hosting()["ok"])

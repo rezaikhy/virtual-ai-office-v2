@@ -1,4 +1,4 @@
-"""Pengawasan Zahra (AI Manager) bersama Virtual Assistant atas semua agen.
+"""Pengawasan Zahra (AI Manager, gabungan peran Virtual Assistant) atas semua agen.
 
 Murni aturan lokal di database: tidak memanggil Claude, tidak memakai kuota, tanpa jaringan.
 Temuan baru dicatat di audit log dan diteruskan ke Owner sebagai notifikasi (sekali per temuan).
@@ -7,21 +7,20 @@ import re
 from datetime import datetime
 
 import services as s
-from cost_guard import FORBIDDEN_TEXT
 
 DIGEST_HOUR = 17          # laporan progres harian dikirim setelah jam ini
-# Hasil kerja agen yang menyarankan layanan berbayar -> Owner perlu tahu sebelum ada yang dijalankan.
+# Hanya penanda konkret (alamat API berbayar atau pola kunci asli) agar tidak ada peringatan palsu
+# dari kata umum seperti "billing" atau "tagihan" di tugas keuangan.
 PAID_HINT = re.compile(
-    FORBIDDEN_TEXT.pattern + r"|\bapi[ _-]?key\b|\bbilling\b|credit card|kartu kredit|paid plan|paket berbayar",
-    re.IGNORECASE)
+    r"(?i:api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis\.com|api\.stripe\.com)"
+    r"|\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{35}\b")
 
 
 def supervisors(con):
-    """Zahra dan Virtual Assistant di ruang Manager (yang aktif)."""
+    """Pengawas tunggal: Zahra (gabungan peran Virtual Assistant)."""
     return con.execute(
         "SELECT a.id, a.name, a.title FROM agents a JOIN departments d ON d.id = a.department_id"
-        " WHERE d.slug = 'manager' AND a.is_active = 1"
-        " AND (a.name = 'Zahra' OR a.title LIKE '%Virtual Assistant%') ORDER BY a.name != 'Zahra', a.id"
+        " WHERE d.slug = 'manager' AND a.is_active = 1 AND a.name = 'Zahra'"
     ).fetchall()
 
 
@@ -59,7 +58,7 @@ def findings(con, now=None):
                         "text": f"Pengerjaan Claude gagal: {r['title']}"})
         if r["status"] == "done" and PAID_HINT.search(r["output"] or ""):
             out.append({"key": f"paid:{r['id']}", "level": "bad", "link": f"/tasks/{r['task_id']}",
-                        "text": f"Hasil kerja menyebut API/layanan berbayar, perlu persetujuan Owner: {r['title']}"})
+                        "text": f"Hasil kerja memuat alamat/kunci API berbayar (tidak dijalankan; jangan dipakai tanpa persetujuan Anda): {r['title']}"})
     last = con.execute("SELECT id, details FROM audit_log WHERE action = 'cost_check' ORDER BY id DESC LIMIT 1").fetchone()
     if last and '"ok":false' in last["details"]:
         out.append({"key": f"cost:{last['id']}", "level": "bad", "link": "/",

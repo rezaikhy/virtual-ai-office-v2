@@ -4,6 +4,7 @@ Semua pemeriksaan bersifat lokal (membaca kode, paket terpasang, dan status logi
 tidak memanggil Claude dan tidak memakai kuota. Daftar izin hanya boleh diubah atas persetujuan Owner.
 """
 import importlib.metadata
+import json
 import os
 import re
 from datetime import datetime
@@ -29,7 +30,8 @@ FORBIDDEN_TEXT = re.compile(
     r"--bare\b",
     re.IGNORECASE,
 )
-SOURCE_GLOBS = ["*.py", "migrations/*.sql", "templates/*.html", "static/js/*.js", "agent_skills/*/*.md"]
+SOURCE_GLOBS = ["*.py", "migrations/*.sql", "templates/*.html", "static/js/*.js", "agent_skills/*/*.md",
+                "*.ps1", "*.bat", "*.cmd", "*.txt", "*.toml", "*.cfg", "*.ini"]
 # Berkas yang memang memuat pola terlarang sebagai daftar periksa, bukan pemakaian.
 SELF_FILES = {"cost_guard.py"}
 REQUIRED_STRIPPED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
@@ -108,9 +110,87 @@ def check_environment():
                    else f"Ditemukan {', '.join(present)} — diabaikan, tidak dipakai aplikasi.")
 
 
+# Kunci di pengaturan Claude Code yang bisa mengalihkan tagihan dari langganan ke API berbayar.
+BILLING_SETTING_KEYS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport")
+BILLING_ENV_PREFIXES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+                        "ANTHROPIC_BEDROCK", "ANTHROPIC_VERTEX", "ANTHROPIC_FOUNDRY", "AWS_BEARER_TOKEN_BEDROCK",
+                        "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+
+
+def claude_settings_files():
+    """Semua berkas pengaturan Claude Code yang bisa dibaca CLI di komputer ini."""
+    home = Path.home() / ".claude"
+    files = [home / "settings.json", home / "settings.local.json", home / "remote-settings.json",
+             agent_runner.WORKDIR / ".claude" / "settings.json",
+             agent_runner.WORKDIR / ".claude" / "settings.local.json",
+             ROOT / ".claude" / "settings.json", ROOT / ".claude" / "settings.local.json"]
+    if os.name == "nt":
+        files.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "ClaudeCode" / "managed-settings.json")
+    else:
+        files += [Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
+                  Path("/etc/claude-code/managed-settings.json")]
+    return files
+
+
+def check_claude_settings(files=None):
+    """Nilai tidak pernah dibaca ke laporan; hanya nama kunci yang berisiko."""
+    bad = []
+    for path in claude_settings_files() if files is None else files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            bad.append(f"{path.name}: tidak bisa dibaca, periksa manual")
+            continue
+        if not isinstance(data, dict):
+            continue
+        keys = [k for k in BILLING_SETTING_KEYS if data.get(k)]
+        keys += [k for k in (data.get("env") or {}) if k.upper().startswith(BILLING_ENV_PREFIXES)]
+        if str(data.get("forceLoginMethod", "")).lower() == "console":
+            keys.append("forceLoginMethod=console")
+        if keys:
+            bad.append(f"{path.parent.name}/{path.name}: {', '.join(keys)}")
+    return _result("Pengaturan Claude Code", not bad,
+                   "Tidak ada API key, helper kunci, atau penyedia berbayar di pengaturan Claude." if not bad
+                   else "Jalur tagihan API ditemukan — " + "; ".join(bad))
+
+
+PAID_ENV_NAME = re.compile(
+    r"OPENAI|ANTHROPIC|GEMINI|GOOGLE_API|GOOGLE_APPLICATION|STRIPE|TWILIO|SENDGRID|MAILGUN|AWS_|AZURE_|"
+    r"REPLICATE|GROQ|COHERE|MISTRAL|HUGGINGFACE|HF_TOKEN|ELEVENLABS|PINECONE|SUPABASE|FIREBASE|VERCEL|"
+    r"RAILWAY|RENDER_|NGROK|_API_KEY$|_ACCESS_KEY", re.IGNORECASE)
+
+
+def check_dotenv(path=None):
+    """Hanya NAMA variabel di .env yang diperiksa; nilainya tidak pernah dibaca ke laporan."""
+    path = ROOT / ".env" if path is None else path
+    if not path.exists():
+        return _result("Kredensial layanan luar", True, "Tidak ada berkas .env.")
+    names = [m.group(1) for m in re.finditer(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\S",
+                                             path.read_text(encoding="utf-8-sig"), re.MULTILINE)]
+    bad = [n for n in names if PAID_ENV_NAME.search(n)]
+    return _result("Kredensial layanan luar", not bad,
+                   "Tidak ada kredensial layanan berbayar di .env." if not bad
+                   else f"Kredensial layanan luar di .env (nilai tidak ditampilkan): {', '.join(bad)}")
+
+
+HOSTING_FILES = (".github/workflows", ".gitlab-ci.yml", "vercel.json", ".vercel", "netlify.toml", "fly.toml",
+                 "render.yaml", "railway.json", "railway.toml", "Procfile", "app.yaml", "Dockerfile",
+                 "docker-compose.yml", "docker-compose.yaml", "heroku.yml", "serverless.yml")
+
+
+def check_hosting():
+    found = [f for f in HOSTING_FILES if (ROOT / f).exists()]
+    return _result("Hosting/CI berbayar", not found,
+                   "Tidak ada konfigurasi hosting, CI, atau deploy ke layanan luar." if not found
+                   else f"Konfigurasi deploy/CI ditemukan, perlu persetujuan Owner: {', '.join(found)}")
+
+
 def run_all(include_login=True):
     checks = [check_packages(), check_imports(), check_markers(), check_frontend(),
-              check_claude_guard(), check_environment()]
+              check_claude_guard(), check_environment(), check_claude_settings(), check_dotenv(),
+              check_hosting()]
     if include_login:
         checks.append(check_claude_login())
     return {"ok": all(c["ok"] for c in checks), "checks": checks,

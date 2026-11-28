@@ -753,7 +753,7 @@ def api_agent_chat_send(agent_id):
     extra = []
     if agent_id in {r["id"] for r in supervisor.supervisors(con)}:
         report = last_cost_check(con)
-        extra.append(f"Anda bagian tim pengawas ({supervisor.team_label(con)}): mengawal proses dan hasil semua "
+        extra.append("Anda pengawas tunggal semua agen (gabungan peran Virtual Assistant): mengawal proses dan hasil semua "
                      "agen, meneruskan progres ke Owner, dan menjadi Penjaga Biaya: memastikan tidak ada "
                      "API berbayar, paket baru, atau tagihan tambahan tanpa persetujuan Owner.")
         p = supervisor.progress(con)
@@ -1744,7 +1744,7 @@ def startup_cost_check():
 
 
 def supervise():
-    """Putaran pengawasan Zahra & Virtual Assistant: aturan lokal, tanpa Claude/kuota."""
+    """Putaran pengawasan Zahra: aturan lokal, tanpa Claude/kuota."""
     supervisor.review(DATABASE_PATH)
     con = s.connect(DATABASE_PATH)
     try:

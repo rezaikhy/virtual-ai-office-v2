@@ -54,7 +54,7 @@ class NoPaidServicesTest(unittest.TestCase):
         with mock.patch.object(cost_guard.agent_runner, "cli_auth_status", return_value=None):
             report = cost_guard.run_all()
         self.assertTrue(report["ok"], report)
-        self.assertEqual(len(report["checks"]), 7)
+        self.assertEqual(len(report["checks"]), 10)
 
 
 if __name__ == "__main__":
