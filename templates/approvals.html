@@ -21,7 +21,8 @@
   <p class="muted small">
     #{{ item.id }} · Dibuat {{ item.created_at|dt }}
     {% if item.requested_by_username %} · Diajukan oleh {{ item.requested_by_username }}{% endif %}
-    {% if item.task_id %} · Tugas: <a href="{{ url_for('task_detail', task_id=item.task_id) }}">{{ item.task_title }}</a>{% endif %}
+    {% if item.task_id %} · Tugas: <a href="{{ url_for('task_detail', task_id=item.task_id) }}">{{ item.task_title }}</a>
+    · <a href="{{ url_for('approval_detail', approval_id=item.id) }}">Lihat hasil kerja</a>{% endif %}
   </p>
   {% if item.decided_at %}
   <p class="muted small">Diputuskan {{ item.decided_at|dt }}{% if item.decided_by_username %} oleh {{ item.decided_by_username }}{% endif %}
@@ -32,7 +33,7 @@
   <form class="decision" method="post" action="{{ url_for('approval_decision', approval_id=item.id) }}">
     {{ csrf() }}
     <label><span class="sr-only">Catatan keputusan</span>
-      <input name="note" maxlength="500" placeholder="Catatan keputusan (opsional)"></label>
+      <textarea name="note" maxlength="2000" rows="2" placeholder="Catatan keputusan (opsional; diteruskan ke agen di tahap berikutnya)"></textarea></label>
     <button class="btn ok" type="submit" name="decision" value="approved">{{ icon('check') }}Setujui</button>
     <button class="btn danger" type="submit" name="decision" value="rejected">{{ icon('x') }}Tolak</button>
   </form>
