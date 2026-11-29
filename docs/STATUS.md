@@ -11,7 +11,7 @@ Terakhir diperbarui: 29 Nov 2026
 - Berjalan: Flask + SQLite, server otomatis start saat login Windows (`scripts\server.ps1`, autostart di folder Startup).
 - Akses HP/laptop lain: Tailscale Serve, tailnet saja (https://csoamb.taila0a370.ts.net). Jangan pakai funnel.
 - Agen bekerja lewat Claude Code CLI dengan akun **Pro** Owner (kredit penggunaan OFF, US$0). Tanpa API key.
-- Migrasi terakhir: `010_task_lead`. Test: 57 lulus. Penjaga biaya: 10 cek, AMAN (29 Nov).
+- Migrasi terakhir: `010_task_lead`. Test: 58 lulus. Penjaga biaya: 10 cek, AMAN (29 Nov, cek akhir sesi).
 
 ## Fitur utama (sudah selesai)
 - Kantor virtual isometrik, agen jalan-jalan & ngobrol (tanpa kuota), cari/filter per divisi & nama.
@@ -27,9 +27,8 @@ Terakhir diperbarui: 29 Nov 2026
   laporan progres harian 17:00, pemeriksaan biaya saat start + tiap 6 jam. Semua lokal, tanpa kuota.
 - Batas sesi Claude habis → tugas **ditunda** (bukan gagal), dilanjutkan otomatis setelah reset,
   dengan **peta memori** ringkas per tugas (`task_memory`).
-
 - **Tugas untuk Zahra** (PIC Zahra): penanda oranye di mejanya -> Zahra jalan ke meja -> dicek (~20 dtk,
-  penanda hijau) -> pilih divisi via kata kunci lokal (`supervisor.DEPT_KEYWORDS`) & delegasi ke agen paling longgar
+  penanda hijau) -> pilih divisi via kata kunci lokal (`supervisor.DEPT_KEYWORDS`) & teruskan ke Team Lead divisi
   -> briefing di Ruang Meeting bersama SEMUA agen aktif divisi itu (~45 dtk) -> agen divisi mulai; selama Claude
   bekerja, Zahra & tim duduk di meja masing-masing dengan gelembung "💻 Proses…". Animasi dari `dispatch` di `/api/office`.
 - Peta: nama divisi + jumlah aktif tampil di luar peta (legenda di bawah peta, bisa diklik); ruang 1 sel muat 6 meja.
@@ -39,15 +38,22 @@ Terakhir diperbarui: 29 Nov 2026
   bergilir agar semua anggota kebagian. Peta: Lead "👀 Mengawasi" di mejanya, Zahra "📋 Koordinasi".
 - **Alur bertahap** (`tasks.stage`): Riset -> Produksi -> Posting -> Analisa; tiap tahap minta persetujuan Owner,
   catatan persetujuan (maks 2000) + hasil tahap sebelumnya diteruskan ke prompt tahap berikutnya.
-- **Riset web** (`tasks.web_research`): agen hanya dapat WebSearch/WebFetch (baca halaman publik), kuota Pro.
+- **Riset web** (`tasks.web_research`): agen hanya dapat WebSearch/WebFetch (baca halaman publik), kuota Pro, maks 5 cari + 5 halaman.
+- **Hemat kuota Pro**: tahap Posting pakai Haiku (`STAGE_MAX_DIFFICULTY`), skill bertanda `when:` hanya dikirim bila
+  tugas menyebut kata kuncinya, tugas bertahap tanpa memori ganda, keluaran diminta ringkas, chat hanya nama skill.
+- Halaman persetujuan menampilkan hasil kerja yang diajukan; catatan multi-baris (maks 2000) di daftar & detail.
+- Agen dengan tugas belum selesai tetap di mejanya ("💻 Proses…" / "⏳ Menunggu Owner"); Ruang Meeting khusus briefing.
 
 ## Pekerjaan tertunda
-1. **Tugas uji #2** (riset tren YouTube, alur bertahap): pantau hasil tahap Riset, setujui untuk lanjut.
+1. **Tugas #2** (YouTube, niche AI praktis): Riset, Produksi, Posting selesai. **Persetujuan #5 menunggu** data hasil
+   3 video (tayang 12/19/26 Des) — Owner tempel link + views/CTR/durasi/retensi/subscriber ~28 Des, lalu Setujui ->
+   Analisa oleh Naya (diawasi Zul). Jangan Tolak (tugas jadi gagal).
 2. **Akun YouTube** (Owner memilih menghubungkan): BELUM dipasang. Butuh project Google Cloud + YouTube Data API v3
    + OAuth, dan paket/HTTP client baru = ubah daftar izin penjaga biaya -> wajib persetujuan Owner dulu.
    Sementara: tahap Posting = paket unggah, Owner unggah manual & tempel data hasil di catatan persetujuan.
 3. Menolak persetujuan tahap = tugas gagal (belum ada "ulangi tahap dengan revisi").
-4. (Usulan, belum disetujui) Tempat Sampah tugas + tombol pulihkan versi + backup otomatis harian.
+4. (Usulan) Catat token/langkah per pengerjaan Claude agar pemakaian kuota bisa dipantau.
+5. (Usulan, belum disetujui) Tempat Sampah tugas + tombol pulihkan versi + backup otomatis harian.
 
 ## Alur kerja setiap update (ringkas)
 1. Kerjakan perubahan + test baru bila ada logika baru.
