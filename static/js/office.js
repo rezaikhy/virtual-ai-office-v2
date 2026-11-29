@@ -122,12 +122,17 @@
   // Rute umum lewat lorong: keluar ke lorong depan ruangan asal, lewat lorong antar-kolom, masuk dari depan.
   function routeTo([fx, fy], [tx, ty]) {
     const front = (y) => (Math.floor(y / CELL) + 1) * CELL;
-    const lane = Math.round(tx / CELL) * CELL;
+    const [y1, y2] = [front(fy), front(ty)].sort((a, b) => a - b);
+    // lorong vertikal yang tidak membelah ruangan lebar (mis. Software, Ruang Meeting, Lounge)
+    const clear = (x) => !Object.values(LAYOUT).some(([rx, ry, rw, rh]) =>
+      x > rx * CELL && x < (rx + rw) * CELL && ry * CELL < y2 && (ry + rh) * CELL > y1);
+    const lanes = [0, 1, 2, 3, 4].map((k) => k * CELL).filter(clear);
+    const lane = lanes.reduce((best, x) => (Math.abs(x - tx) < Math.abs(best - tx) ? x : best), lanes[0] ?? 0);
     return [[fx, front(fy)], [lane, front(fy)], [lane, front(ty)], [tx, front(ty)], [tx, ty]];
   }
 
   function missionTarget(id, m) {
-    if (m === "desk") return seats[id] ? [seats[id].x, seats[id].y] : null;
+    if (m === "desk" || m === "work") return seats[id] ? [seats[id].x, seats[id].y] : null;
     if (m && m.startsWith("meet:")) return meetSpots[Number(m.slice(5)) % (meetSpots.length || 1)] || null;
     return null;
   }
@@ -145,6 +150,24 @@
       w.path = routeTo([w.x, w.y], loungeSpots[w.spot]);
       w.state = "toLounge";
     }
+    syncWorkBubble(w);
+  }
+
+  // Gelembung "sedang bekerja": agen yang duduk mengerjakan tugas, atau kembali ke meja setelah briefing.
+  function workBubble(parent, x, y) {
+    const text = "💻 Proses…";
+    const bw = text.length * 6.4 + 16;
+    const b = el("g", { class: "bubble work", "aria-hidden": "true" }, parent);
+    el("rect", { x: x - bw / 2, y: y - 21, width: bw, height: 21, rx: 10, fill: "#eef5ff", stroke: "#9cc2ff" }, b);
+    el("path", { d: `M${x - 4} ${y - 0.5} l4 6 l4 -6z`, fill: "#eef5ff", stroke: "#9cc2ff" }, b);
+    el("text", { x, y: y - 6.5, "text-anchor": "middle" }, b).textContent = text;
+    return b;
+  }
+
+  function syncWorkBubble(w) {
+    const on = w.mission === "work" && !w.path.length;
+    if (on && !(w.workBubble && w.workBubble.isConnected)) w.workBubble = workBubble(w.el, 0, -51);
+    if (!on && w.workBubble) { w.workBubble.remove(); w.workBubble = null; }
   }
 
   function inboxMark(g, x, y, state) {
@@ -208,6 +231,7 @@
         if (!w.path.length) {
           w.state = w.state === "mission" ? "mission" : w.state === "toDesk" ? "desk" : "lounge";
           w.until = w.state === "mission" ? Infinity : now + (w.state === "desk" ? rand(8, 22) : rand(14, 40)) * 1000;
+          syncWorkBubble(w);
         }
         place(w);
       } else if (now > w.until) {
@@ -304,24 +328,9 @@
     if (agent && agent.status === "working") {
       el("polygon", { points: pts([[x + 0.9, y + 0.4, 1.35], [x + 2.1, y + 0.4, 1.35], [x + 2.1, y + 0.4, 2.2], [x + 0.9, y + 0.4, 2.2]]), fill: "#7fb2ff", class: "screen-glow" }, g);
       figure(g, x + 1.45, y + 2.5, 0.6, accent, agent);
+      const [bx, by] = P(x + 1.45, y + 2.5, 0.6);
+      workBubble(g, bx, by - 51);
     }
-  }
-
-  let labelTop = 0;
-  function roomLabel(g, room, cx, cy, accent) {
-    labelTop = Math.min(labelTop, cy - 16);
-    const lab = el("g", { class: "label" }, g);
-    const w = room.name.length * 7.3 + 30;
-    el("rect", { x: cx - w / 2, y: cy - 13, width: w, height: 24, rx: 12, fill: accent }, lab);
-    el("circle", { cx: cx - w / 2 + 13, cy: cy - 1, r: 5, fill: "#fff", opacity: 0.9 }, lab);
-    el("text", { x: cx - w / 2 + 23, y: cy + 3.6 }, lab).textContent = room.name;
-    if (room.kind === "facility" && room.agents.length === 0) return;
-    const txt = room.active_count + (room.slug === "lounge" ? " Santai" : room.slug === "meeting" ? " Rapat" : " Aktif");
-    const cw = txt.length * 6.6 + 24;
-    const c = el("g", { class: "count" }, g);
-    el("rect", { x: cx - cw / 2, y: cy + 15, width: cw, height: 20, rx: 10 }, c);
-    el("circle", { cx: cx - cw / 2 + 11, cy: cy + 25, r: 3.6, fill: room.active_count ? "#1fae5b" : "#a4adbf" }, c);
-    el("text", { x: cx - cw / 2 + 19, y: cy + 29 }, c).textContent = txt;
   }
 
   function drawLounge(inner, room, x0, y0, W, D) {
@@ -376,7 +385,10 @@
     const inner = el("g", {}, g);
     if (room.slug === "meeting") {
       box(inner, x0 + 3, y0 + 3.2, 0, W - 6, 2.6, 1.0, "#fbfbfd");
-      meetSpots = [[x0 + W - 5.2, y0 + 7.6], [x0 + W - 2.8, y0 + 7.6], [x0 + W - 7.6, y0 + 7.6]];
+      // titik berdiri briefing: baris depan meja, lalu sisi kiri & kanan
+      meetSpots = [];
+      for (let dx = 2.2; dx < W - 1.2; dx += 2.2) meetSpots.push([x0 + dx, y0 + 7.5]);
+      for (const dy of [3.4, 5.4]) meetSpots.push([x0 + 1.4, y0 + dy], [x0 + W - 1.4, y0 + dy]);
       room.agents.slice(0, 8).forEach((a, i) => {
         const sx = x0 + 3.6 + (i % 4) * ((W - 7) / 3);
         figure(inner, sx, i < 4 ? y0 + 2.4 : y0 + 7, 0.3, "#f29b1d", a);
@@ -387,7 +399,7 @@
       drawLounge(inner, room, x0, y0, W, D);
     } else {
       // satu meja per agen departemen, sebanyak yang muat di ruangan
-      const cols = Math.max(1, Math.floor(W / 4.6));
+      const cols = Math.max(1, Math.floor(W / 4.5));   // ruang 1 sel: 2 kolom meja
       const rows = Math.max(1, Math.floor((D - 0.4) / 2.85));
       const n = Math.max(1, Math.min(cols * rows, room.agents.length));
       for (let i = 0; i < n; i++) {
@@ -397,8 +409,6 @@
       }
       plant(inner, x0 + 0.15, y0 + D - 1.1, 0);
     }
-    const [lx, ly] = P(x0 + W / 2, y0 + D / 2, WALL + 3.5);
-    roomLabel(g, room, lx, ly - 4, accent);
 
     const open = () => onOpen(room, g);
     g.addEventListener("click", open);
@@ -409,7 +419,6 @@
 
   function render(host, data, onOpen) {
     const svg = el("svg", { role: "group", "aria-label": "Peta kantor virtual" });
-    labelTop = 0;
     lounge = [];
     seats = {};
     loungeSpots = [];
@@ -420,11 +429,10 @@
     let seq = 0;
     (data.dispatch || []).forEach((d) => {
       if (marks[d.manager_id] !== "new") marks[d.manager_id] = d.state;
-      if (d.state === "new") missions[d.manager_id] = "desk";
-      else if (d.briefing) {
-        if (missions[d.manager_id] !== "desk") missions[d.manager_id] = "meet:" + seq++;
-        if (d.delegate_id) missions[d.delegate_id] = "meet:" + seq++;
-      }
+      const crew = [d.manager_id, d.delegate_id, ...(d.team_ids || [])].filter((id, i, a) => id && a.indexOf(id) === i);
+      if (d.phase === "new") missions[d.manager_id] = "desk";
+      else if (d.phase === "briefing") crew.forEach((id) => { if (!missions[id]) missions[id] = "meet:" + seq++; });
+      else if (d.phase === "working") crew.forEach((id) => { if (!missions[id]) missions[id] = "work"; });
     });
     const rects = [];
     let extra = 0;
@@ -444,7 +452,7 @@
     rects.forEach(([room, r]) => drawRoom(svg, room, r, onOpen));
 
     const [minx] = P(0, maxY, 0), [maxx] = P(maxX, 0, 0);
-    const top = Math.min(labelTop, P(0, 0, WALL)[1]), bottom = P(maxX, maxY, -1.6)[1];
+    const top = P(0, 0, WALL)[1], bottom = P(maxX, maxY, -1.6)[1];
     svg.setAttribute("viewBox", `${(minx - 14).toFixed(0)} ${(top - 10).toFixed(0)} ${(maxx - minx + 28).toFixed(0)} ${(bottom - top + 20).toFixed(0)}`);
     host.replaceChildren(svg);
     const loungeRoom = data.rooms.find((r) => r.slug === "lounge");
@@ -455,7 +463,37 @@
     } else {
       startChatter(svg, lounge);
     }
+    roomLegend(host, svg, data.rooms, onOpen);
     applyFilter();
+  }
+
+  function roomCount(room) {
+    if (room.kind === "facility" && room.agents.length === 0) return "";
+    return room.active_count + (room.slug === "lounge" ? " Santai" : room.slug === "meeting" ? " Rapat" : " Aktif");
+  }
+
+  // Nama divisi + jumlah aktif di luar peta; klik membuka detail ruangan seperti klik di peta.
+  function roomLegend(host, svg, rooms, onOpen) {
+    let box = host.nextElementSibling;
+    if (!box || !box.classList.contains("room-legend")) {
+      box = document.createElement("div");
+      box.className = "room-legend";
+      host.after(box);
+    }
+    box.replaceChildren(...rooms.map((room) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "room-tag";
+      b.style.setProperty("--accent", (PALETTE[room.color] || PALETTE.blue)[0]);
+      const name = document.createElement("strong");
+      name.textContent = room.name;
+      const count = document.createElement("span");
+      count.textContent = roomCount(room);
+      count.classList.toggle("on", room.active_count > 0);
+      b.append(name, count);
+      b.addEventListener("click", () => onOpen(room, svg.querySelector(`.room[data-slug="${room.slug}"]`)));
+      return b;
+    }));
   }
 
   // ---------- cari agen: filter divisi & nama, sorot di peta ----------

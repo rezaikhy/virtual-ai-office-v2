@@ -30,7 +30,9 @@ Terakhir diperbarui: 29 Nov 2026
 
 - **Tugas untuk Zahra** (PIC Zahra): penanda oranye di mejanya -> Zahra jalan ke meja -> dicek (~20 dtk,
   penanda hijau) -> pilih divisi via kata kunci lokal (`supervisor.DEPT_KEYWORDS`) & delegasi ke agen paling longgar
-  -> briefing di Ruang Meeting (~45 dtk) -> agen divisi mulai. Animasi dari `dispatch` di `/api/office`.
+  -> briefing di Ruang Meeting bersama SEMUA agen aktif divisi itu (~45 dtk) -> agen divisi mulai; selama Claude
+  bekerja, Zahra & tim duduk di meja masing-masing dengan gelembung "💻 Proses…". Animasi dari `dispatch` di `/api/office`.
+- Peta: nama divisi + jumlah aktif tampil di luar peta (legenda di bawah peta, bisa diklik); ruang 1 sel muat 6 meja.
 - **Alur bertahap** (`tasks.stage`): Riset -> Produksi -> Posting -> Analisa; tiap tahap minta persetujuan Owner,
   catatan persetujuan (maks 2000) + hasil tahap sebelumnya diteruskan ke prompt tahap berikutnya.
 - **Riset web** (`tasks.web_research`): agen hanya dapat WebSearch/WebFetch (baca halaman publik), kuota Pro.

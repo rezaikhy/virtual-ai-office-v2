@@ -908,8 +908,12 @@ class PipelineTests(Base):
         t = row()
         self.assertEqual((t["department_id"], t["coordinator_id"]), (content, zahra["id"]))
         self.assertNotEqual(t["agent_id"], zahra["id"])
-        self.assertEqual((mark()[0]["state"], mark()[0]["briefing"], mark()[0]["delegate_id"]),
-                         ("checked", True, t["agent_id"]))
+        self.assertEqual((mark()[0]["state"], mark()[0]["phase"], mark()[0]["delegate_id"]),
+                         ("checked", "briefing", t["agent_id"]))
+        with closing(db()) as c:
+            team = {r[0] for r in c.execute(
+                "SELECT id FROM agents WHERE department_id = ? AND is_active = 1", (content,))}
+        self.assertEqual(set(mark()[0]["team_ids"]), team)          # seluruh tim divisi ikut briefing
 
         with closing(db()) as c, c:
             c.execute("UPDATE tasks SET checked_at = datetime('now', '-1 minute') WHERE id = ?", (tid,))

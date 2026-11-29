@@ -423,12 +423,17 @@ def api_office():
         ).fetchall()
         kpi = dashboard_kpi(con)
         boss_ids = [r["id"] for r in supervisor.supervisors(con)]
-        # Tugas masuk untuk Zahra (penanda di mejanya) dan briefing di Ruang Meeting; hanya untuk animasi.
+        # Tugas dari Zahra, hanya untuk animasi: masuk (penanda di meja) -> briefing bersama tim divisi
+        # di Ruang Meeting -> semua kembali ke meja masing-masing selama Claude mengerjakan.
+        marks = ",".join("?" * len(boss_ids))
         dispatch = con.execute(
-            "SELECT id, status, agent_id, coordinator_id, checked_at FROM tasks"
-            " WHERE status IN ('queued', 'in_progress') AND ((checked_at IS NULL AND agent_id IN (%s))"
-            " OR checked_at > datetime('now', '-10 minutes'))" % ",".join("?" * len(boss_ids)),
-            boss_ids).fetchall() if boss_ids else []
+            "SELECT t.id, t.status, t.agent_id, t.coordinator_id, t.checked_at,"
+            " EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id = t.id AND r.status = 'running') AS running,"
+            " (SELECT group_concat(a.id) FROM agents a WHERE a.department_id = t.department_id"
+            "   AND a.is_active = 1) AS team"
+            f" FROM tasks t WHERE t.status IN ('queued', 'in_progress') AND ((t.checked_at IS NULL"
+            f" AND t.agent_id IN ({marks})) OR t.coordinator_id IN ({marks}))",
+            boss_ids * 2).fetchall() if boss_ids else []
 
     rooms = []
     for d in depts:
@@ -465,9 +470,11 @@ def api_office():
         "dispatch": [{
             "task_id": t["id"], "manager_id": t["coordinator_id"] or t["agent_id"],
             "state": "checked" if t["checked_at"] else "new",
+            "phase": "new" if not t["checked_at"] else "briefing" if t["status"] == "queued" else "working",
             "delegate_id": t["agent_id"] if t["checked_at"] and t["agent_id"] != t["coordinator_id"] else None,
-            "briefing": bool(t["checked_at"]) and t["status"] == "queued",
-        } for t in dispatch],
+            "team_ids": [int(i) for i in (t["team"] or "").split(",")
+                         if i and int(i) not in boss_ids] if t["checked_at"] else [],
+        } for t in dispatch if not t["checked_at"] or t["status"] == "queued" or t["running"]],
         "kpi": {k: v for k, v in kpi.items() if k != "backup_time"},
         "generated_at": datetime.now().strftime("%H:%M:%S"),
     })

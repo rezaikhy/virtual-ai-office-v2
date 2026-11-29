@@ -329,18 +329,19 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); transform: tr
 .room:hover, .room:focus-visible, .room.sel { transform: translateY(-6px); outline: none; }
 .room:hover .floor, .room:focus-visible .floor, .room.sel .floor { filter: brightness(1.04) saturate(1.15); stroke: #fff; stroke-width: 2.5; }
 .room .floor { transition: filter .2s; }
-.room .label rect { filter: drop-shadow(0 2px 3px rgba(20, 35, 70, .25)); }
-.room .label text { font: 700 13px var(--font); fill: #fff; }
-.room .count rect { fill: #fff; }
-.room .count text { font: 600 11.5px var(--font); fill: #33405c; }
-[data-theme="dark"] .room .count rect { fill: #e8edf7; }
+.room-legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 6px 2px; }
+.room-tag { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px 5px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: 500 12.5px var(--font); cursor: pointer; }
+.room-tag::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.room-tag span { color: var(--muted); font-size: 11.5px; }
+.room-tag span.on { color: var(--ok, #1fae5b); font-weight: 600; }
+.room-tag:hover, .room-tag:focus-visible { border-color: var(--accent); }
 .agent-fig .body { transition: transform .3s; }
 .agent-fig.idle .body { animation: chat 2.8s ease-in-out infinite; }
 .agent-fig.idle:nth-of-type(2n) .body { animation-delay: -1.2s; }
 @keyframes chat { 25% { transform: translateY(-2px) rotate(-2deg); } 75% { transform: translateY(-1px) rotate(2deg); } }
 .agent-fig .body { transform-box: fill-box; transform-origin: 50% 100%; }
 .chatter { pointer-events: none; }
-.walker .bubble { pointer-events: none; }
+.walker .bubble, .bubble.work { pointer-events: none; }
 .walker.walking .agent-fig .body { animation: walk .42s ease-in-out infinite; }
 @keyframes walk { 50% { transform: translateY(-2.5px) rotate(3deg); } }
 .bubble { animation: pop .3s ease-out; }
