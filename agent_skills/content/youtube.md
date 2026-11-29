@@ -1,5 +1,6 @@
 ---
 name: YouTube
+when: youtube, video, shorts, channel, vlog, thumbnail, konten video
 description: Naskah, judul+thumbnail, SEO, chapter, Shorts, rencana upload, balasan komentar, dan audit channel YouTube. Diadaptasi dari youtube-agent-skill (MIT, Jake Schincariol).
 ---
 Pakai skill ini hanya untuk tugas yang berkaitan dengan YouTube.

@@ -584,7 +584,7 @@ class SkillTests(Base):
             if not self.c.get(f"/api/agents/{reno}/chat").get_json()["pending"]:
                 break
             time.sleep(0.1)
-        self.assertIn("Skill: Ponytail", self.call.call_args.args[0])
+        self.assertIn("Skill divisi Anda: Ponytail", self.call.call_args.args[0])   # chat: nama skill saja (hemat kuota)
         self.assertEqual([s["name"] for s in self.c.get(f"/api/agents/{reno}").get_json()["skills"]], ["Ponytail"])
         self.assertEqual(self.c.get(f"/api/agents/{AGENT}").get_json()["skills"], [])
         self.assertIn("Ponytail", self.c.get(f"/agents/{reno}").get_data(as_text=True))
@@ -874,6 +874,12 @@ class PipelineTests(Base):
         self.assertEqual(sv.pick_department(self.con, "Susun anggaran bulan depan")["slug"], "finance")
         self.assertIsNone(sv.pick_department(self.con, "halo semua"))
 
+    def test_skill_sent_only_when_task_mentions_it(self):
+        r = office.agent_runner
+        self.assertIn("Skill: YouTube", r.skills_block("content", "Naskah video YouTube"))
+        self.assertNotIn("Skill: YouTube", r.skills_block("content", "Tulis siaran pers produk baru"))
+        self.assertIn("Skill: Humanizer", r.skills_block("content", "Tulis siaran pers produk baru"))
+
     def test_cli_gets_web_tools_only_when_allowed(self):
         runner = office.agent_runner
         out = mock.Mock(stdout=json.dumps({"result": "ok"}), stderr="")
@@ -942,6 +948,7 @@ class PipelineTests(Base):
             self.wait_run(tid)
             self.assertEqual(row()["stage"], nxt)
             workers.append(row()["agent_id"])
+            self.assertEqual(self.call.call_args.args[1], "low" if nxt == "posting" else "medium")  # hemat kuota
             prompt = self.call.call_args.args[0]
             self.assertIn(f"catatan {nxt}", prompt)
             self.assertIn("Hasil tahap sebelumnya", prompt)
