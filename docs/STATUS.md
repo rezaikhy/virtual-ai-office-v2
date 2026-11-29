@@ -17,9 +17,11 @@ Terakhir diperbarui: 29 Nov 2026
 - Kantor virtual isometrik, agen jalan-jalan & ngobrol (tanpa kuota), cari/filter per divisi & nama.
 - Tugas: buat/edit/hapus, level Claude sesuai kesulitan (Haiku/Sonnet/Opus), "Mulai sekarang / sesuai jadwal".
 - Tugas Rutin: jam + hari, mode Manual/Otomatis, pop-up notifikasi HP/laptop. Bisa dibuat dari form Tugas Baru.
-- Skill divisi (`agent_skills/<divisi>/*.md`, mis. Ponytail untuk Software, YouTube untuk Content) + halaman Skill Divisi.
+- Skill divisi (`agent_skills/<divisi>/*.md`, mis. Ponytail untuk Software, YouTube + Humanizer untuk Content, Humanizer untuk QA) + halaman Skill Divisi.
 - Skill YouTube: ringkasan Indonesia di `agent_skills/content/youtube.md` (sumber MIT ditinjau di `_review\youtube-agent-skill`,
   aman: skrip hanya stdlib, tanpa jaringan/API). 11 skill asli `yt-*` juga terpasang di `~/.claude/skills` (global).
+- Skill Humanizer: ringkasan Indonesia di `agent_skills/content/humanizer.md` dan `agent_skills/qa/humanizer.md`
+  (dari plugin humanizer 4.0.0, MIT, ditinjau aman; plugin aslinya terpasang global).
 - **Zahra** (AI Manager) = pengawas tunggal (Virtual Assistant sudah digabung ke Zahra, migrasi 007):
   pengawasan tiap 30 detik (deadline, macet, persetujuan, gagal, alamat/kunci API berbayar di hasil),
   laporan progres harian 17:00, pemeriksaan biaya saat start + tiap 6 jam. Semua lokal, tanpa kuota.
