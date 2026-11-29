@@ -73,6 +73,79 @@ def findings(con, now=None):
     return out
 
 
+CHECK_AFTER_SECONDS = 20     # Zahra berjalan ke mejanya dulu, lalu mengecek tugas masuk
+BRIEFING_SECONDS = 45        # rapat singkat di Ruang Meeting sebelum agen divisi mulai
+# Pemilihan divisi oleh Zahra: aturan kata kunci lokal (tanpa Claude/kuota). Skor tertinggi menang.
+DEPT_KEYWORDS = {
+    "content": ("youtube", "video", "konten", "content", "sosial media", "media sosial", "instagram", "tiktok",
+                "artikel", "caption", "naskah", "thumbnail", "shorts", "posting"),
+    "research": ("riset", "research", "kompetitor", "pasar", "survei"),
+    "data": ("data", "dataset", "statistik", "dashboard"),
+    "finance": ("anggaran", "keuangan", "budget", "invoice", "pengeluaran", "tagihan"),
+    "software": ("aplikasi", "kode", "bug", "website", "software", "fitur"),
+    "freelance": ("freelance", "lowongan", "karier", "cv", "proyek lepas"),
+    "opportunity": ("peluang", "kemitraan", "tender"),
+    "investment": ("investasi", "saham", "aset", "kripto", "reksa dana"),
+    "qa": ("review", "qa", "periksa kualitas"),
+}
+
+
+def pick_department(con, text):
+    text = (text or "").lower()
+    scores = {slug: sum(1 for k in kws if re.search(rf"\b{re.escape(k)}\b", text))
+              for slug, kws in DEPT_KEYWORDS.items()}
+    slug = max(scores, key=scores.get)   # seri: urutan DEPT_KEYWORDS
+    if not scores[slug]:
+        return None
+    return con.execute("SELECT id, slug, name FROM departments WHERE slug = ? AND kind = 'department'",
+                       (slug,)).fetchone()
+
+
+def pick_agent(con, dept_id):
+    """Agen aktif dengan tugas aktif paling sedikit; seri: Lead dulu."""
+    return con.execute(
+        "SELECT a.id, a.name FROM agents a WHERE a.department_id = ? AND a.is_active = 1"
+        " ORDER BY (SELECT COUNT(*) FROM tasks t WHERE t.agent_id = a.id"
+        "   AND t.status IN ('queued', 'in_progress', 'waiting_approval')),"
+        " a.title NOT LIKE '%Lead%', a.id LIMIT 1", (dept_id,)).fetchone()
+
+
+def dispatch(db_path):
+    """Tugas untuk Zahra: dicek -> didelegasikan ke agen divisi terkait -> dimulai setelah briefing."""
+    import agent_runner  # lokal: hindari import melingkar
+    con = s.connect(db_path)
+    try:
+        boss = supervisors(con)
+        if not boss:
+            return 0
+        boss = boss[0]
+        with con:
+            for t in con.execute(
+                    "SELECT id, title, description, department_id FROM tasks WHERE agent_id = ? AND status = 'queued'"
+                    " AND checked_at IS NULL AND created_at <= datetime('now', ?)",
+                    (boss["id"], f"-{CHECK_AFTER_SECONDS} seconds")).fetchall():
+                dept = pick_department(con, f"{t['title']} {t['description']}")
+                agent = pick_agent(con, dept["id"]) if dept else None
+                if agent:
+                    con.execute("UPDATE tasks SET department_id = ?, agent_id = ?, coordinator_id = ?,"
+                                " checked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                                (dept["id"], agent["id"], boss["id"], t["id"]))
+                    text = f"mengecek tugas {t['title']} dan mendelegasikan ke {agent['name']} ({dept['name']})"
+                else:   # tidak ada divisi yang cocok: Zahra mengerjakan sendiri
+                    con.execute("UPDATE tasks SET coordinator_id = ?, checked_at = CURRENT_TIMESTAMP,"
+                                " updated_at = CURRENT_TIMESTAMP WHERE id = ?", (boss["id"], t["id"]))
+                    text = f"mengecek tugas {t['title']} dan mengerjakannya sendiri"
+                s.audit(con, None, "task_delegated", "task", t["id"],
+                        {"title": t["title"], "agent": agent["name"] if agent else boss["name"]})
+                s.notify(con, s.owner_ids(con), "task", f"{boss['name']} {text}", f"/tasks/{t['id']}")
+        due = [r[0] for r in con.execute(
+            "SELECT id FROM tasks WHERE coordinator_id = ? AND status = 'queued' AND started_at IS NULL"
+            " AND checked_at <= datetime('now', ?)", (boss["id"], f"-{BRIEFING_SECONDS} seconds"))]
+        return sum(agent_runner.begin_task_run(db_path, con, tid, None)[0] for tid in due)
+    finally:
+        con.close()
+
+
 def due_resumes(con, now):
     """Tugas tertunda yang jam reset-nya sudah lewat dan tidak sedang dikerjakan."""
     return [r[0] for r in con.execute(

@@ -34,6 +34,15 @@
       {% for k, d in S.DIFFICULTY.items() %}<option value="{{ k }}" {{ 'selected' if (form.difficulty or 'medium') == k }}>{{ d.label }} → {{ d.model }}</option>{% endfor %}
     </select>
     <small class="muted">Agen memakai level ini saat mengerjakan lewat Claude Code (kuota langganan Pro, tanpa API berbayar).</small></label>
+  <fieldset class="mode-picker">
+    <legend>Kemampuan</legend>
+    <label class="mode"><input type="checkbox" name="web_research" value="1" {{ 'checked' if form.web_research and form.web_research|string != '0' }}>
+      <span><strong>Izinkan riset web</strong><small>Agen boleh mencari &amp; membaca halaman publik (WebSearch/WebFetch). Tanpa login, kuota Pro.</small></span></label>
+    {% if not task %}
+    <label class="mode"><input type="checkbox" name="pipeline" value="1" {{ 'checked' if form.pipeline }}>
+      <span><strong>Alur bertahap</strong><small>Riset → Produksi → Posting → Analisa. Tiap tahap minta persetujuan Anda; catatan Anda diteruskan ke tahap berikutnya.</small></span></label>
+    {% endif %}
+  </fieldset>
   {% if not task %}
   {% set rutin = form.kind == 'routine' %}
   <fieldset class="mode-picker">

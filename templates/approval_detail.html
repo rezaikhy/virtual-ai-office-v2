@@ -17,7 +17,7 @@
     <form class="decision" method="post" action="{{ url_for('approval_decision', approval_id=item.id) }}">
       {{ csrf() }}<input type="hidden" name="back" value="detail">
       <label><span class="sr-only">Catatan keputusan</span>
-        <input name="note" maxlength="500" placeholder="Catatan keputusan (opsional)"></label>
+        <textarea name="note" maxlength="2000" rows="3" placeholder="Catatan keputusan (opsional; diteruskan ke agen di tahap berikutnya)"></textarea></label>
       <button class="btn ok" type="submit" name="decision" value="approved">{{ icon('check') }}Setujui</button>
       <button class="btn danger" type="submit" name="decision" value="rejected">{{ icon('x') }}Tolak</button>
     </form>

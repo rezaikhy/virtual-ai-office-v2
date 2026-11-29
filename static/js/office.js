@@ -86,6 +86,10 @@
   let loungeRect = null;
   let walkLayer = null;
   let loopRunning = false;
+  // Tugas masuk untuk Zahra (dari /api/office "dispatch"): penanda di meja + misi jalan.
+  let marks = {};                    // id agen -> "new" | "checked"
+  let missions = {};                 // id agen -> "desk" | "meet:<urutan>"
+  let meetSpots = [];                // titik berdiri briefing di Ruang Meeting
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -113,6 +117,42 @@
     // ruangan sebaris dengan Lounge: keluar lewat sisi kanan/kiri
     const side = (cx + cw) * CELL <= lx * CELL ? (cx + cw) * CELL : cx * CELL;
     return [[side, seat.y], target];
+  }
+
+  // Rute umum lewat lorong: keluar ke lorong depan ruangan asal, lewat lorong antar-kolom, masuk dari depan.
+  function routeTo([fx, fy], [tx, ty]) {
+    const front = (y) => (Math.floor(y / CELL) + 1) * CELL;
+    const lane = Math.round(tx / CELL) * CELL;
+    return [[fx, front(fy)], [lane, front(fy)], [lane, front(ty)], [tx, front(ty)], [tx, ty]];
+  }
+
+  function missionTarget(id, m) {
+    if (m === "desk") return seats[id] ? [seats[id].x, seats[id].y] : null;
+    if (m && m.startsWith("meet:")) return meetSpots[Number(m.slice(5)) % (meetSpots.length || 1)] || null;
+    return null;
+  }
+
+  function applyMission(w) {
+    const m = missions[w.agent.id] || null;
+    const target = missionTarget(w.agent.id, m);
+    if (m && target && w.mission !== m) {
+      const near = Math.hypot(target[0] - w.x, target[1] - w.y) < 0.5;
+      Object.assign(w, { mission: m, spot: null, state: "mission", until: Infinity,
+        path: near ? [] : routeTo([w.x, w.y], target) });
+    } else if (!m && w.mission) {
+      w.mission = null;
+      w.spot = freeSpot();
+      w.path = routeTo([w.x, w.y], loungeSpots[w.spot]);
+      w.state = "toLounge";
+    }
+  }
+
+  function inboxMark(g, x, y, state) {
+    const [sx, sy] = P(x + 1.5, y + 0.3, 3.6);
+    const m = el("g", { class: "inbox-mark " + state }, g);
+    el("title", {}, m).textContent = state === "new" ? "Tugas masuk, belum dicek" : "Tugas sudah dicek";
+    el("circle", { cx: sx, cy: sy, r: 7.5, fill: state === "new" ? "#f59e0b" : "#1fae5b", stroke: "#ffffff", "stroke-width": 2 }, m);
+    el("text", { x: sx, y: sy + 3.8, "text-anchor": "middle" }, m).textContent = state === "new" ? "!" : "✓";
   }
 
   function makeWalkerEl(w) {
@@ -149,6 +189,8 @@
       }
       w.agent = a;
       makeWalkerEl(w);
+      applyMission(w);
+      place(w);
     });
     if (!loopRunning) { loopRunning = true; requestAnimationFrame(tick); }
   }
@@ -164,8 +206,8 @@
         const dx = tx - w.x, dy = ty - w.y, dist = Math.hypot(dx, dy), step = SPEED * dt;
         if (dist <= step) { w.x = tx; w.y = ty; w.path.shift(); } else { w.x += dx / dist * step; w.y += dy / dist * step; }
         if (!w.path.length) {
-          w.state = w.state === "toDesk" ? "desk" : "lounge";
-          w.until = now + (w.state === "desk" ? rand(8, 22) : rand(14, 40)) * 1000;
+          w.state = w.state === "mission" ? "mission" : w.state === "toDesk" ? "desk" : "lounge";
+          w.until = w.state === "mission" ? Infinity : now + (w.state === "desk" ? rand(8, 22) : rand(14, 40)) * 1000;
         }
         place(w);
       } else if (now > w.until) {
@@ -258,6 +300,7 @@
     box(g, x + 0.9, y + 1.9, 0, 1.1, 1.1, 0.8, off ? "#9aa3b5" : "#5b6478");   // kursi
     box(g, x, y, 0, 2.9, 1.5, 1.2, "#f7f8fb");                                 // meja
     box(g, x + 0.8, y + 0.15, 1.2, 1.4, 0.25, 1.15, "#2b3448");                // monitor
+    if (agent && marks[agent.id]) inboxMark(g, x, y, marks[agent.id]);
     if (agent && agent.status === "working") {
       el("polygon", { points: pts([[x + 0.9, y + 0.4, 1.35], [x + 2.1, y + 0.4, 1.35], [x + 2.1, y + 0.4, 2.2], [x + 0.9, y + 0.4, 2.2]]), fill: "#7fb2ff", class: "screen-glow" }, g);
       figure(g, x + 1.45, y + 2.5, 0.6, accent, agent);
@@ -333,6 +376,7 @@
     const inner = el("g", {}, g);
     if (room.slug === "meeting") {
       box(inner, x0 + 3, y0 + 3.2, 0, W - 6, 2.6, 1.0, "#fbfbfd");
+      meetSpots = [[x0 + W - 5.2, y0 + 7.6], [x0 + W - 2.8, y0 + 7.6], [x0 + W - 7.6, y0 + 7.6]];
       room.agents.slice(0, 8).forEach((a, i) => {
         const sx = x0 + 3.6 + (i % 4) * ((W - 7) / 3);
         figure(inner, sx, i < 4 ? y0 + 2.4 : y0 + 7, 0.3, "#f29b1d", a);
@@ -370,6 +414,18 @@
     seats = {};
     loungeSpots = [];
     loungeRect = null;
+    meetSpots = [];
+    marks = {};
+    missions = {};
+    let seq = 0;
+    (data.dispatch || []).forEach((d) => {
+      if (marks[d.manager_id] !== "new") marks[d.manager_id] = d.state;
+      if (d.state === "new") missions[d.manager_id] = "desk";
+      else if (d.briefing) {
+        if (missions[d.manager_id] !== "desk") missions[d.manager_id] = "meet:" + seq++;
+        if (d.delegate_id) missions[d.delegate_id] = "meet:" + seq++;
+      }
+    });
     const rects = [];
     let extra = 0;
     data.rooms.forEach((room) => {
@@ -587,6 +643,7 @@
     const panel = document.getElementById("office-filter");
     const setFilterData = panel ? setupFilter(panel) : null;
     host.innerHTML = '<div class="loading">Memuat peta kantor…</div>';
+    let fastTimer = null;
     async function load() {
       try {
         const res = await fetch("/api/office", { cache: "no-store", credentials: "same-origin" });
@@ -596,6 +653,8 @@
         if (setFilterData) setFilterData(data);
         render(host, data, (room, node) => open && open(room, node, data.pending_approvals));
         if (stamp) stamp.textContent = data.generated_at;
+        clearTimeout(fastTimer);   // ada tugas masuk/briefing: segarkan lebih sering agar animasi mengikuti
+        if (data.dispatch && data.dispatch.length) fastTimer = setTimeout(load, 8000);
       } catch (err) {
         host.innerHTML = '<div class="loading">Peta kantor gagal dimuat. Muat ulang halaman.</div>';
       }

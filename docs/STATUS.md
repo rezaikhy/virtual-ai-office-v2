@@ -11,7 +11,7 @@ Terakhir diperbarui: 29 Nov 2026
 - Berjalan: Flask + SQLite, server otomatis start saat login Windows (`scripts\server.ps1`, autostart di folder Startup).
 - Akses HP/laptop lain: Tailscale Serve, tailnet saja (https://csoamb.taila0a370.ts.net). Jangan pakai funnel.
 - Agen bekerja lewat Claude Code CLI dengan akun **Pro** Owner (kredit penggunaan OFF, US$0). Tanpa API key.
-- Migrasi terakhir: `008_task_memory`. Test: 54 lulus. Penjaga biaya: 10 cek, AMAN (29 Nov).
+- Migrasi terakhir: `009_task_pipeline`. Test: 57 lulus. Penjaga biaya: 10 cek, AMAN (29 Nov).
 
 ## Fitur utama (sudah selesai)
 - Kantor virtual isometrik, agen jalan-jalan & ngobrol (tanpa kuota), cari/filter per divisi & nama.
@@ -28,8 +28,20 @@ Terakhir diperbarui: 29 Nov 2026
 - Batas sesi Claude habis → tugas **ditunda** (bukan gagal), dilanjutkan otomatis setelah reset,
   dengan **peta memori** ringkas per tugas (`task_memory`).
 
+- **Tugas untuk Zahra** (PIC Zahra): penanda oranye di mejanya -> Zahra jalan ke meja -> dicek (~20 dtk,
+  penanda hijau) -> pilih divisi via kata kunci lokal (`supervisor.DEPT_KEYWORDS`) & delegasi ke agen paling longgar
+  -> briefing di Ruang Meeting (~45 dtk) -> agen divisi mulai. Animasi dari `dispatch` di `/api/office`.
+- **Alur bertahap** (`tasks.stage`): Riset -> Produksi -> Posting -> Analisa; tiap tahap minta persetujuan Owner,
+  catatan persetujuan (maks 2000) + hasil tahap sebelumnya diteruskan ke prompt tahap berikutnya.
+- **Riset web** (`tasks.web_research`): agen hanya dapat WebSearch/WebFetch (baca halaman publik), kuota Pro.
+
 ## Pekerjaan tertunda
-1. (Usulan, belum disetujui) Tempat Sampah tugas + tombol pulihkan versi + backup otomatis harian.
+1. **Tugas uji #2** (riset tren YouTube, alur bertahap): pantau hasil tahap Riset, setujui untuk lanjut.
+2. **Akun YouTube** (Owner memilih menghubungkan): BELUM dipasang. Butuh project Google Cloud + YouTube Data API v3
+   + OAuth, dan paket/HTTP client baru = ubah daftar izin penjaga biaya -> wajib persetujuan Owner dulu.
+   Sementara: tahap Posting = paket unggah, Owner unggah manual & tempel data hasil di catatan persetujuan.
+3. Menolak persetujuan tahap = tugas gagal (belum ada "ulangi tahap dengan revisi").
+4. (Usulan, belum disetujui) Tempat Sampah tugas + tombol pulihkan versi + backup otomatis harian.
 
 ## Alur kerja setiap update (ringkas)
 1. Kerjakan perubahan + test baru bila ada logika baru.

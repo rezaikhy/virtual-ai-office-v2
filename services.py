@@ -27,6 +27,9 @@ DIFFICULTY = {
     "high": {"label": "Profesional / Berat", "model": "Claude Opus", "model_id": "claude-opus-5-5"},
 }
 APPROVAL_LABELS = {"pending": "Menunggu Persetujuan", "approved": "Disetujui", "rejected": "Ditolak"}
+# Alur bertahap (tasks.stage): tiap tahap selesai -> minta persetujuan Owner -> tahap berikutnya.
+PIPELINE = {"riset": "Riset & Rencana", "produksi": "Produksi", "posting": "Posting", "analisa": "Analisa Hasil"}
+NEXT_STAGE = {"riset": "produksi", "produksi": "posting", "posting": "analisa"}
 COLORS = ("blue", "violet", "orange", "green", "rose", "cyan", "indigo", "purple", "pink", "amber",
           "teal", "slate")
 # Urutan tahapan pekerjaan untuk ditampilkan di profil agen.
@@ -160,6 +163,7 @@ ACTIVITY_TEXT = {
     "task_deleted": ("Tugas dihapus: {title}", "failed"),
     "task_status": ("{title}: {old_label} → {new_label}", "status"),
     "approval_requested": ("Persetujuan diajukan: {title}", "approval"),
+    "task_delegated": ("Zahra mendelegasikan {title} ke {agent}", "task"),
     "approval_decision": ("Keputusan persetujuan: {decision_label}", "decision"),
     "agent_created": ("Agen baru ditambahkan: {name}", "agent"),
     "agent_updated": ("Data agen diperbarui: {name}", "agent"),

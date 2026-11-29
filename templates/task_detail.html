@@ -18,6 +18,9 @@
       <dt>Agen / PIC</dt><dd>{% if task.agent_id %}<a href="{{ url_for('agent_detail', agent_id=task.agent_id) }}">{{ task.agent_name }}</a>{% else %}Belum ditentukan{% endif %}</dd>
       <dt>Prioritas</dt><dd>{{ priority(task.priority) }}</dd>
       {% if task.routine_id %}<dt>Sumber</dt><dd>{% if is_owner %}<a href="{{ url_for('routines_page') }}">Tugas rutin terjadwal</a>{% else %}Tugas rutin terjadwal{% endif %}</dd>{% endif %}
+      {% if task.stage %}<dt>Tahap</dt><dd>{% for k, v in S.PIPELINE.items() %}{% if not loop.first %} → {% endif %}{% if k == task.stage %}<strong>{{ v }}</strong>{% else %}{{ v }}{% endif %}{% endfor %}</dd>{% endif %}
+      {% if task.checked_at %}<dt>Dicek</dt><dd>{{ task.checked_at|dt }} oleh Zahra</dd>{% endif %}
+      <dt>Riset web</dt><dd>{{ 'Diizinkan (baca halaman publik)' if task.web_research else 'Tidak' }}</dd>
       <dt>Kesulitan</dt><dd>{{ S.DIFFICULTY[task.difficulty].label }}</dd>
       <dt>Level Claude</dt><dd>{{ model_badge(task.difficulty) }}</dd>
       <dt>Deadline</dt><dd>{{ task.deadline|local_dt }}</dd>

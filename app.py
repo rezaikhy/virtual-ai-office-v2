@@ -422,6 +422,13 @@ def api_office():
             "SELECT id, title FROM approvals WHERE status = 'pending' ORDER BY id DESC LIMIT 5"
         ).fetchall()
         kpi = dashboard_kpi(con)
+        boss_ids = [r["id"] for r in supervisor.supervisors(con)]
+        # Tugas masuk untuk Zahra (penanda di mejanya) dan briefing di Ruang Meeting; hanya untuk animasi.
+        dispatch = con.execute(
+            "SELECT id, status, agent_id, coordinator_id, checked_at FROM tasks"
+            " WHERE status IN ('queued', 'in_progress') AND ((checked_at IS NULL AND agent_id IN (%s))"
+            " OR checked_at > datetime('now', '-10 minutes'))" % ",".join("?" * len(boss_ids)),
+            boss_ids).fetchall() if boss_ids else []
 
     rooms = []
     for d in depts:
@@ -455,6 +462,12 @@ def api_office():
     return jsonify({
         "rooms": rooms,
         "pending_approvals": [dict(p) for p in pending] if g.is_owner else [],
+        "dispatch": [{
+            "task_id": t["id"], "manager_id": t["coordinator_id"] or t["agent_id"],
+            "state": "checked" if t["checked_at"] else "new",
+            "delegate_id": t["agent_id"] if t["checked_at"] and t["agent_id"] != t["coordinator_id"] else None,
+            "briefing": bool(t["checked_at"]) and t["status"] == "queued",
+        } for t in dispatch],
         "kpi": {k: v for k, v in kpi.items() if k != "backup_time"},
         "generated_at": datetime.now().strftime("%H:%M:%S"),
     })
@@ -950,6 +963,7 @@ def task_form_data(con):
         "priority": request.form.get("priority", "medium"),
         "difficulty": request.form.get("difficulty", "medium"),
         "deadline": request.form.get("deadline", "").strip() or None,
+        "web_research": 1 if request.form.get("web_research") else 0,
     }
     if data["priority"] not in s.PRIORITY_LABELS:
         raise ValueError("Prioritas tidak valid.")
@@ -1006,9 +1020,10 @@ def task_new():
                 data = task_form_data(con)
                 with con:
                     cur = con.execute(
-                        "INSERT INTO tasks (title, description, department_id, agent_id, priority, difficulty, deadline, created_by)"
-                        " VALUES (:title, :description, :department_id, :agent_id, :priority, :difficulty, :deadline, :uid)",
-                        {**data, "uid": g.user["id"]})
+                        "INSERT INTO tasks (title, description, department_id, agent_id, priority, difficulty, deadline,"
+                        " web_research, stage, created_by) VALUES (:title, :description, :department_id, :agent_id,"
+                        " :priority, :difficulty, :deadline, :web_research, :stage, :uid)",
+                        {**data, "stage": "riset" if request.form.get("pipeline") else None, "uid": g.user["id"]})
                     tid = cur.lastrowid
                     s.audit(con, g.user["id"], "task_created", "task", tid,
                             {"title": data["title"], "department_id": data["department_id"],
@@ -1019,7 +1034,10 @@ def task_new():
                              f"Tugas baru untuk Anda: {data['title']}",
                              url_for("task_detail", task_id=tid), skip=g.user["id"])
                 flash("Tugas berhasil dibuat.", "success")
-                if request.form.get("run_now") == "1":
+                if data["agent_id"] and data["agent_id"] in {r["id"] for r in supervisor.supervisors(con)}:
+                    flash("Zahra akan mengecek tugas ini, memilih divisi terkait, lalu memulai setelah briefing.",
+                          "success")   # Zahra yang memulai (lihat supervisor.dispatch)
+                elif request.form.get("run_now") == "1":
                     ok, msg = agent_runner.begin_task_run(DATABASE_PATH, con, tid, g.user["id"])
                     flash(msg, "success" if ok else "error")
                 return redirect(url_for("task_detail", task_id=tid))
@@ -1047,7 +1065,7 @@ def task_edit(task_id):
                     con.execute(
                         "UPDATE tasks SET title = :title, description = :description,"
                         " department_id = :department_id, agent_id = :agent_id, priority = :priority,"
-                        " difficulty = :difficulty,"
+                        " difficulty = :difficulty, web_research = :web_research,"
                         " deadline = :deadline, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
                         {**data, "id": task_id})
                     changed = {k: [task[k], v] for k, v in data.items() if task[k] != v}
@@ -1420,11 +1438,12 @@ def approval_decision(approval_id):
 
     if decision not in {"approved", "rejected"}:
         abort(400, description="Keputusan tidak valid.")
-    if len(note) > 500:
+    if len(note) > 2000:
         abort(400, description="Catatan terlalu panjang.")
     back = request.form.get("back") == "detail"
     target = url_for("approval_detail", approval_id=approval_id) if back else url_for("approvals")
 
+    next_stage = None
     con = get_db()
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -1463,8 +1482,14 @@ def approval_decision(approval_id):
         if approval["task_id"]:
             # Disetujui: tugas lanjut diproses. Ditolak: tugas ditandai gagal.
             new_task_status = "in_progress" if decision == "approved" else "failed"
-            task = con.execute("SELECT title, status, agent_id FROM tasks WHERE id = ?",
+            task = con.execute("SELECT title, status, agent_id, stage FROM tasks WHERE id = ?",
                                (approval["task_id"],)).fetchone()
+            if task and task["status"] == "waiting_approval" and decision == "approved" and task["stage"]:
+                next_stage = s.NEXT_STAGE.get(task["stage"])   # alur bertahap: naik ke tahap berikutnya
+                if next_stage:
+                    con.execute("UPDATE tasks SET stage = ? WHERE id = ?", (next_stage, approval["task_id"]))
+                    s.audit(con, user["id"], "task_updated", "task", approval["task_id"],
+                            {"title": task["title"], "changes": {"stage": [task["stage"], next_stage]}})
             if task and task["status"] == "waiting_approval":
                 con.execute(
                     """
@@ -1496,6 +1521,13 @@ def approval_decision(approval_id):
 
     flash("Keputusan berhasil dicatat: "
           + ("Disetujui." if decision == "approved" else "Ditolak."), "success")
+    if decision == "approved" and next_stage:
+        con = get_db()
+        try:
+            ok, msg = agent_runner.begin_task_run(DATABASE_PATH, con, approval["task_id"], user["id"])
+        finally:
+            con.close()
+        flash(f"Lanjut ke tahap {s.PIPELINE[next_stage]}: {msg}", "success" if ok else "error")
     return redirect(target)
 
 
@@ -1748,6 +1780,7 @@ def startup_cost_check():
 def supervise():
     """Putaran pengawasan Zahra: aturan lokal, tanpa Claude/kuota."""
     supervisor.review(DATABASE_PATH)
+    supervisor.dispatch(DATABASE_PATH)
     supervisor.resume_paused(DATABASE_PATH)
     con = s.connect(DATABASE_PATH)
     try:

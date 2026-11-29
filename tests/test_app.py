@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -32,6 +33,7 @@ import app as office  # noqa: E402
 
 office.BACKUP_DIR = migrate.BACKUP_DIR
 REAL_AUTH_CHECK = office.agent_runner.auth_check
+REAL_CALL_CLAUDE = office.agent_runner.call_claude
 PASSWORD = "uji-password-panjang-123"
 
 con = sqlite3.connect(DB)
@@ -850,3 +852,82 @@ class PauseAndMemoryTests(Base):
         self.assertIn("- bagian dua selesai", prompt)
         self.assertNotIn("paragraf panjang", prompt)
         self.assertIn("Peta Memori Tugas", self.c.get(f"/tasks/{tid}").get_data(as_text=True))
+
+
+class PipelineTests(Base):
+    """Tugas untuk Zahra: dicek, didelegasikan, briefing, lalu alur Riset -> Produksi -> Posting -> Analisa."""
+    wait_run = ClaudeRunTests.wait_run
+
+    @staticmethod
+    def one(sql, args=()):
+        c = db()
+        try:
+            return c.execute(sql, args).fetchone()
+        finally:
+            c.close()
+
+    def test_pick_department_by_keywords(self):
+        sv = office.supervisor
+        self.con = db()
+        self.addCleanup(self.con.close)
+        self.assertEqual(sv.pick_department(self.con, "Cari dan Analisa Trend video YouTube terbaik")["slug"], "content")
+        self.assertEqual(sv.pick_department(self.con, "Susun anggaran bulan depan")["slug"], "finance")
+        self.assertIsNone(sv.pick_department(self.con, "halo semua"))
+
+    def test_cli_gets_web_tools_only_when_allowed(self):
+        runner = office.agent_runner
+        out = mock.Mock(stdout=json.dumps({"result": "ok"}), stderr="")
+        with mock.patch.object(runner, "cli_path", return_value="claude"),                 mock.patch.object(runner.subprocess, "run", return_value=out) as run:
+            REAL_CALL_CLAUDE("p", "low")
+            plain = run.call_args.args[0]
+            REAL_CALL_CLAUDE("p", "low", True)
+            web = run.call_args.args[0]
+        self.assertEqual(plain[plain.index("--tools") + 1], "")
+        self.assertEqual(web[web.index("--tools") + 1], "WebSearch,WebFetch")
+        self.assertNotIn("Bash", " ".join(web))
+
+    def test_zahra_dispatch_and_stages(self):
+        self.auth.return_value = (True, "ok")
+        self.call.side_effect = None
+        self.call.return_value = (True, "## Hasil tahap\n3 video")
+        zahra = self.one("SELECT id, department_id FROM agents WHERE name = 'Zahra'")
+        content = self.one("SELECT id FROM departments WHERE slug = 'content'")[0]
+        tid = self.new_task(title="Cari dan Analisa Trend video YouTube", department_id=zahra["department_id"],
+                            agent_id=zahra["id"], web_research="1", pipeline="1", run_now="1", deadline="")
+        row = lambda: self.one("SELECT * FROM tasks WHERE id = ?", (tid,))  # noqa: E731
+        self.assertEqual((row()["stage"], row()["web_research"], row()["status"]), ("riset", 1, "queued"))
+        self.assertIsNone(self.one("SELECT 1 FROM task_runs WHERE task_id = ?", (tid,)))
+        mark = lambda: [d for d in self.c.get("/api/office").get_json()["dispatch"] if d["task_id"] == tid]  # noqa: E731
+        self.assertEqual(mark()[0]["state"], "new")
+
+        office.supervisor.dispatch(str(DB))                       # belum 20 detik: belum dicek
+        self.assertIsNone(row()["checked_at"])
+        with closing(db()) as c, c:
+            c.execute("UPDATE tasks SET created_at = datetime('now', '-1 minute') WHERE id = ?", (tid,))
+        self.assertEqual(office.supervisor.dispatch(str(DB)), 0)  # dicek + didelegasikan, briefing dulu
+        t = row()
+        self.assertEqual((t["department_id"], t["coordinator_id"]), (content, zahra["id"]))
+        self.assertNotEqual(t["agent_id"], zahra["id"])
+        self.assertEqual((mark()[0]["state"], mark()[0]["briefing"], mark()[0]["delegate_id"]),
+                         ("checked", True, t["agent_id"]))
+
+        with closing(db()) as c, c:
+            c.execute("UPDATE tasks SET checked_at = datetime('now', '-1 minute') WHERE id = ?", (tid,))
+        self.assertEqual(office.supervisor.dispatch(str(DB)), 1)  # briefing selesai: agen divisi mulai
+        self.wait_run(tid)
+        prompt, _, web = self.call.call_args.args
+        self.assertTrue(web)
+        self.assertIn("Tahap saat ini: Riset & Rencana", prompt)
+        self.assertIn("Skill: YouTube", prompt)
+        self.assertIn("Skill: Humanizer", prompt)
+        for stage, nxt in (("riset", "produksi"), ("produksi", "posting"), ("posting", "analisa")):
+            self.assertEqual((row()["stage"], row()["status"]), (stage, "waiting_approval"))
+            ap = self.one("SELECT id FROM approvals WHERE task_id = ? AND status = 'pending'", (tid,))
+            self.c.post(f"/approvals/{ap[0]}/decision", data={"decision": "approved", "note": f"catatan {nxt}"})
+            self.wait_run(tid)
+            self.assertEqual(row()["stage"], nxt)
+            prompt = self.call.call_args.args[0]
+            self.assertIn(f"catatan {nxt}", prompt)
+            self.assertIn("Hasil tahap sebelumnya", prompt)
+        self.assertEqual((row()["status"], row()["progress"]), ("done", 100))
+        self.assertEqual(mark(), [])
