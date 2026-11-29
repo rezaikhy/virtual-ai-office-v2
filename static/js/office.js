@@ -154,8 +154,7 @@
   }
 
   // Gelembung "sedang bekerja": agen yang duduk mengerjakan tugas, atau kembali ke meja setelah briefing.
-  function workBubble(parent, x, y) {
-    const text = "💻 Proses…";
+  function workBubble(parent, x, y, text = "💻 Proses…") {
     const bw = text.length * 6.4 + 16;
     const b = el("g", { class: "bubble work", "aria-hidden": "true" }, parent);
     el("rect", { x: x - bw / 2, y: y - 21, width: bw, height: 21, rx: 10, fill: "#eef5ff", stroke: "#9cc2ff" }, b);
@@ -325,11 +324,11 @@
     box(g, x, y, 0, 2.9, 1.5, 1.2, "#f7f8fb");                                 // meja
     box(g, x + 0.8, y + 0.15, 1.2, 1.4, 0.25, 1.15, "#2b3448");                // monitor
     if (agent && marks[agent.id]) inboxMark(g, x, y, marks[agent.id]);
-    if (agent && agent.status === "working") {
+    if (agent && (agent.status === "working" || agent.status === "waiting")) {   // tugas belum selesai: tetap di meja
       el("polygon", { points: pts([[x + 0.9, y + 0.4, 1.35], [x + 2.1, y + 0.4, 1.35], [x + 2.1, y + 0.4, 2.2], [x + 0.9, y + 0.4, 2.2]]), fill: "#7fb2ff", class: "screen-glow" }, g);
       figure(g, x + 1.45, y + 2.5, 0.6, accent, agent);
       const [bx, by] = P(x + 1.45, y + 2.5, 0.6);
-      workBubble(g, bx, by - 51);
+      workBubble(g, bx, by - 51, agent.status === "waiting" ? "⏳ Menunggu Owner" : "💻 Proses…");
     }
   }
 
@@ -389,10 +388,6 @@
       meetSpots = [];
       for (let dx = 2.2; dx < W - 1.2; dx += 2.2) meetSpots.push([x0 + dx, y0 + 7.5]);
       for (const dy of [3.4, 5.4]) meetSpots.push([x0 + 1.4, y0 + dy], [x0 + W - 1.4, y0 + dy]);
-      room.agents.slice(0, 8).forEach((a, i) => {
-        const sx = x0 + 3.6 + (i % 4) * ((W - 7) / 3);
-        figure(inner, sx, i < 4 ? y0 + 2.4 : y0 + 7, 0.3, "#f29b1d", a);
-      });
       plant(inner, x0 + 0.6, y0 + 0.6, 0);
     } else if (room.slug === "lounge") {
       loungeRect = rect;

@@ -442,7 +442,7 @@ def api_office():
         if d["slug"] == "lounge":
             members = [a for a in agents if a["status"] == "idle"]
         elif d["slug"] == "meeting":
-            members = [a for a in agents if a["status"] == "waiting"]
+            members = []   # agen yang menunggu persetujuan tetap di mejanya; ruangan ini untuk briefing
             room_tasks = [t for t in tasks if t["status"] == "waiting_approval"]
         rooms.append({
             "id": d["id"], "slug": d["slug"], "name": d["name"], "kind": d["kind"],
