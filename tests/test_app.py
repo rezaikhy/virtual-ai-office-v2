@@ -923,6 +923,9 @@ class PipelineTests(Base):
         for stage, nxt in (("riset", "produksi"), ("produksi", "posting"), ("posting", "analisa")):
             self.assertEqual((row()["stage"], row()["status"]), (stage, "waiting_approval"))
             ap = self.one("SELECT id FROM approvals WHERE task_id = ? AND status = 'pending'", (tid,))
+            page = self.c.get(f"/approvals/{ap[0]}").get_data(as_text=True)
+            self.assertIn("Hasil kerja yang diajukan", page)
+            self.assertIn("3 video", page)
             self.c.post(f"/approvals/{ap[0]}/decision", data={"decision": "approved", "note": f"catatan {nxt}"})
             self.wait_run(tid)
             self.assertEqual(row()["stage"], nxt)

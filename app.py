@@ -1425,7 +1425,12 @@ def approval_detail(approval_id):
             " WHERE l.entity_type = 'approval' AND l.entity_id = ? ORDER BY l.id",
             (str(approval_id),),
         ).fetchall()
-    return render_template("approval_detail.html", item=item,
+        # Hasil kerja agen yang sedang diminta persetujuannya: pengerjaan terakhir sebelum permintaan dibuat.
+        run = con.execute(
+            "SELECT model, finished_at, output FROM task_runs WHERE task_id = ? AND status = 'done'"
+            " AND finished_at <= ? ORDER BY id DESC LIMIT 1", (item["task_id"], item["created_at"]),
+        ).fetchone() if item["task_id"] else None
+    return render_template("approval_detail.html", item=item, run=run,
                            trail=[s.describe_activity(r) for r in trail])
 
 
