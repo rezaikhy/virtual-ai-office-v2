@@ -101,13 +101,34 @@ def pick_department(con, text):
                        (slug,)).fetchone()
 
 
-def pick_agent(con, dept_id):
-    """Agen aktif dengan tugas aktif paling sedikit; seri: Lead dulu."""
-    return con.execute(
-        "SELECT a.id, a.name FROM agents a WHERE a.department_id = ? AND a.is_active = 1"
-        " ORDER BY (SELECT COUNT(*) FROM tasks t WHERE t.agent_id = a.id"
-        "   AND t.status IN ('queued', 'in_progress', 'waiting_approval')),"
-        " a.title NOT LIKE '%Lead%', a.id LIMIT 1", (dept_id,)).fetchone()
+# Jabatan yang cocok untuk tiap tahap (dicocokkan ke judul jabatan agen, huruf kecil).
+STAGE_ROLES = {
+    "riset": ("strategist", "research", "analyst", "riset"),
+    "produksi": ("producer", "creative", "writer", "editor", "designer", "developer"),
+    "posting": ("specialist", "producer", "social", "publish", "creative"),
+    "analisa": ("analyst", "strategist", "data", "research"),
+}
+
+
+def pick_lead(con, dept_id):
+    """Team Lead divisi (jabatan memuat 'Lead'): pengawas tugas dari Zahra, tidak mengerjakan sendiri."""
+    return con.execute("SELECT id, name, title FROM agents WHERE department_id = ? AND is_active = 1"
+                       " AND title LIKE '%Lead%' ORDER BY id LIMIT 1", (dept_id,)).fetchone()
+
+
+def pick_worker(con, dept_id, stage=None, exclude=None):
+    """Anggota (bukan Lead) yang jabatannya paling cocok dengan tahap; seri: bukan pekerja tahap sebelumnya,
+    lalu tugas aktif paling sedikit. Divisi tanpa anggota lain: Lead sendiri."""
+    rows = con.execute(
+        "SELECT a.id, a.name, a.title, (SELECT COUNT(*) FROM tasks t WHERE t.agent_id = a.id"
+        "   AND t.status IN ('queued', 'in_progress', 'waiting_approval')) AS load"
+        " FROM agents a WHERE a.department_id = ? AND a.is_active = 1", (dept_id,)).fetchall()
+    staff = [r for r in rows if "lead" not in (r["title"] or "").lower()] or rows
+    if not staff:
+        return None
+    roles = STAGE_ROLES.get(stage, ())
+    fit = lambda r: sum(k in (r["title"] or "").lower() for k in roles)  # noqa: E731
+    return min(staff, key=lambda r: (-fit(r), r["id"] == exclude, r["load"], r["id"]))
 
 
 def dispatch(db_path):
@@ -121,16 +142,19 @@ def dispatch(db_path):
         boss = boss[0]
         with con:
             for t in con.execute(
-                    "SELECT id, title, description, department_id FROM tasks WHERE agent_id = ? AND status = 'queued'"
+                    "SELECT id, title, description, department_id, stage FROM tasks WHERE agent_id = ? AND status = 'queued'"
                     " AND checked_at IS NULL AND created_at <= datetime('now', ?)",
                     (boss["id"], f"-{CHECK_AFTER_SECONDS} seconds")).fetchall():
                 dept = pick_department(con, f"{t['title']} {t['description']}")
-                agent = pick_agent(con, dept["id"]) if dept else None
+                agent = pick_worker(con, dept["id"], t["stage"]) if dept else None
                 if agent:
-                    con.execute("UPDATE tasks SET department_id = ?, agent_id = ?, coordinator_id = ?,"
+                    lead = pick_lead(con, dept["id"])
+                    con.execute("UPDATE tasks SET department_id = ?, agent_id = ?, coordinator_id = ?, lead_id = ?,"
                                 " checked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                                (dept["id"], agent["id"], boss["id"], t["id"]))
-                    text = f"mengecek tugas {t['title']} dan mendelegasikan ke {agent['name']} ({dept['name']})"
+                                (dept["id"], agent["id"], boss["id"], lead["id"] if lead else None, t["id"]))
+                    via = f"{lead['name']} (Lead {dept['name']}), dikerjakan " if lead and lead["id"] != agent["id"] else ""
+                    text = (f"mengecek tugas {t['title']} dan meneruskan ke {via}{agent['name']}"
+                            f" ({agent['title'] or dept['name']})")
                 else:   # tidak ada divisi yang cocok: Zahra mengerjakan sendiri
                     con.execute("UPDATE tasks SET coordinator_id = ?, checked_at = CURRENT_TIMESTAMP,"
                                 " updated_at = CURRENT_TIMESTAMP WHERE id = ?", (boss["id"], t["id"]))

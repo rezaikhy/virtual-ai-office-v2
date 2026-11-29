@@ -15,7 +15,9 @@
     <div class="progress-row"><progress max="100" value="{{ task.progress }}">{{ task.progress }}%</progress><span>{{ task.progress }}%</span></div>
     <dl class="kv">
       <dt>Departemen</dt><dd><a href="{{ url_for('department_detail', dept_id=task.department_id) }}">{{ dept_dot(task.dept_name, task.dept_color) }}</a></dd>
-      <dt>Agen / PIC</dt><dd>{% if task.agent_id %}<a href="{{ url_for('agent_detail', agent_id=task.agent_id) }}">{{ task.agent_name }}</a>{% else %}Belum ditentukan{% endif %}</dd>
+      {% if task.coordinator_name %}<dt>Diteruskan oleh</dt><dd>{{ task.coordinator_name }} (agen utama)</dd>{% endif %}
+      {% if task.lead_name %}<dt>Team Lead</dt><dd><a href="{{ url_for('agent_detail', agent_id=task.lead_id) }}">{{ task.lead_name }}</a> (mengawasi)</dd>{% endif %}
+      <dt>{{ 'Pekerja tahap ini' if task.lead_id else 'Agen / PIC' }}</dt><dd>{% if task.agent_id %}<a href="{{ url_for('agent_detail', agent_id=task.agent_id) }}">{{ task.agent_name }}</a>{% if task.lead_id and task.agent_title %} · {{ task.agent_title }}{% endif %}{% else %}Belum ditentukan{% endif %}</dd>
       <dt>Prioritas</dt><dd>{{ priority(task.priority) }}</dd>
       {% if task.routine_id %}<dt>Sumber</dt><dd>{% if is_owner %}<a href="{{ url_for('routines_page') }}">Tugas rutin terjadwal</a>{% else %}Tugas rutin terjadwal{% endif %}</dd>{% endif %}
       {% if task.stage %}<dt>Tahap</dt><dd>{% for k, v in S.PIPELINE.items() %}{% if not loop.first %} → {% endif %}{% if k == task.stage %}<strong>{{ v }}</strong>{% else %}{{ v }}{% endif %}{% endfor %}</dd>{% endif %}

@@ -908,6 +908,11 @@ class PipelineTests(Base):
         t = row()
         self.assertEqual((t["department_id"], t["coordinator_id"]), (content, zahra["id"]))
         self.assertNotEqual(t["agent_id"], zahra["id"])
+        roles = {r["id"]: r["title"] for r in [self.one("SELECT id, title FROM agents WHERE id = ?", (i,))
+                                                 for i in (t["agent_id"], t["lead_id"])]}
+        self.assertIn("Lead", roles[t["lead_id"]])                 # Lead hanya mengawasi
+        self.assertIn("Strategist", roles[t["agent_id"]])          # riset -> jabatan yang cocok
+        workers = [t["agent_id"]]
         self.assertEqual((mark()[0]["state"], mark()[0]["phase"], mark()[0]["delegate_id"]),
                          ("checked", "briefing", t["agent_id"]))
         with closing(db()) as c:
@@ -924,17 +929,23 @@ class PipelineTests(Base):
         self.assertIn("Tahap saat ini: Riset & Rencana", prompt)
         self.assertIn("Skill: YouTube", prompt)
         self.assertIn("Skill: Humanizer", prompt)
+        self.assertIn("diawasi", prompt)
         for stage, nxt in (("riset", "produksi"), ("produksi", "posting"), ("posting", "analisa")):
             self.assertEqual((row()["stage"], row()["status"]), (stage, "waiting_approval"))
             ap = self.one("SELECT id FROM approvals WHERE task_id = ? AND status = 'pending'", (tid,))
+            self.assertEqual((mark()[0]["phase"], mark()[0]["lead_id"]), ("waiting", t["lead_id"]))
             page = self.c.get(f"/approvals/{ap[0]}").get_data(as_text=True)
+            self.assertIn("(Lead) ke Zahra", page)
             self.assertIn("Hasil kerja yang diajukan", page)
             self.assertIn("3 video", page)
             self.c.post(f"/approvals/{ap[0]}/decision", data={"decision": "approved", "note": f"catatan {nxt}"})
             self.wait_run(tid)
             self.assertEqual(row()["stage"], nxt)
+            workers.append(row()["agent_id"])
             prompt = self.call.call_args.args[0]
             self.assertIn(f"catatan {nxt}", prompt)
             self.assertIn("Hasil tahap sebelumnya", prompt)
         self.assertEqual((row()["status"], row()["progress"]), ("done", 100))
+        self.assertNotIn(t["lead_id"], workers)
+        self.assertGreaterEqual(len(set(workers)), 3)              # tiap anggota kebagian tahap
         self.assertEqual(mark(), [])

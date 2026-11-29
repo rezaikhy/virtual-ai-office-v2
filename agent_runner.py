@@ -192,6 +192,20 @@ STAGE_GUIDE = {
 }
 
 
+def team_line(con, task):
+    """Siapa meneruskan & mengawasi tugas ini (Zahra -> Team Lead -> anggota)."""
+    names = {r["id"]: r for r in con.execute("SELECT id, name, title FROM agents WHERE id IN (?, ?)",
+                                             (task["coordinator_id"], task["lead_id"]))}
+    boss, lead = names.get(task["coordinator_id"]), names.get(task["lead_id"])
+    if not boss and not lead:
+        return ""
+    parts = [f"diteruskan oleh {boss['name']} ({boss['title']})" if boss else "",
+             f"diawasi {lead['name']} ({lead['title']}) yang melapor ke {boss['name'] if boss else 'Owner'}"
+             if lead and lead["id"] != task["agent_id"] else ""]
+    return ("\nTugas ini " + ", ".join(p for p in parts if p)
+            + ". Kerjakan bagian yang sesuai jabatan Anda, dan tulis hasilnya untuk dilaporkan Lead.\n")
+
+
 def stage_block(con, task):
     """Instruksi tahap + hasil tahap sebelumnya + catatan Owner, untuk tugas beralur bertahap."""
     stage = task["stage"]
@@ -294,7 +308,7 @@ def begin_task_run(db_path, con, task_id, actor_id):
     mem = con.execute("SELECT notes FROM task_memory WHERE task_id = ?", (task_id,)).fetchone()
     web = bool(task["web_research"])
     prompt = build_prompt(task, task["agent_name"], task["agent_title"] or "", task["dept_name"], task["dept_slug"],
-                          mem["notes"] if mem else "", web, stage_block(con, task))
+                          mem["notes"] if mem else "", web, team_line(con, task) + stage_block(con, task))
     start(db_path, run_id, task_id, prompt, task["difficulty"], actor_id, notify_ids - {None}, f"/tasks/{task_id}", web)
     return True, f"{task['agent_name'] or 'Agen'} mulai mengerjakan dengan {model}."
 
@@ -375,7 +389,10 @@ def pause_run(con, run_id, task_id, text, resume_at, actor_id, notify_ids, link)
 
 def finish_stage(con, task_id, actor_id):
     """Tahap selesai: minta persetujuan Owner untuk tahap berikutnya, atau tutup tugas di tahap terakhir."""
-    task = con.execute("SELECT title, stage, status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    task = con.execute("SELECT t.title, t.stage, t.status, a.name AS worker, a.title AS role, l.name AS lead,"
+                       " z.name AS boss FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id"
+                       " LEFT JOIN agents l ON l.id = t.lead_id LEFT JOIN agents z ON z.id = t.coordinator_id"
+                       " WHERE t.id = ?", (task_id,)).fetchone()
     if not task["stage"] or task["status"] != "in_progress":
         return
     nxt = s.NEXT_STAGE.get(task["stage"])
@@ -389,8 +406,11 @@ def finish_stage(con, task_id, actor_id):
     ask = ("Unggah video, lalu tulis link + data hasil (views, CTR, durasi tonton, retensi) di catatan persetujuan"
            if nxt == "analisa" else f"Setujui hasil {s.PIPELINE[task['stage']]} untuk lanjut ke {s.PIPELINE[nxt]}")
     title = f"{s.PIPELINE[task['stage']]} selesai: {task['title']}"[:150]
+    report = (f"Laporan {task['lead']} (Lead) ke {task['boss'] or 'Owner'}: tahap {s.PIPELINE[task['stage']]} "
+              f"dikerjakan {task['worker']} ({task['role'] or 'agen'}).\n" if task["lead"] else "")
     ap = con.execute("INSERT INTO approvals (title, description, task_id, requested_by) VALUES (?, ?, ?, ?)",
-                     (title, ask + ". Catatan Anda diteruskan ke agen di tahap berikutnya.", task_id, actor_id)).lastrowid
+                     (title, report + ask + ". Catatan Anda diteruskan ke agen di tahap berikutnya.", task_id,
+                      actor_id)).lastrowid
     con.execute("UPDATE tasks SET status = 'waiting_approval', progress = ?, updated_at = CURRENT_TIMESTAMP"
                 " WHERE id = ?", (100 * (names.index(task["stage"]) + 1) // len(names), task_id))
     s.audit(con, actor_id, "approval_requested", "approval", ap, {"title": title, "task_id": task_id})

@@ -90,6 +90,7 @@
   let marks = {};                    // id agen -> "new" | "checked"
   let missions = {};                 // id agen -> "desk" | "meet:<urutan>"
   let meetSpots = [];                // titik berdiri briefing di Ruang Meeting
+  let roleText = {};                 // id agen -> teks gelembung peran (Zahra koordinasi, Lead mengawasi)
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -165,7 +166,7 @@
 
   function syncWorkBubble(w) {
     const on = w.mission === "work" && !w.path.length;
-    if (on && !(w.workBubble && w.workBubble.isConnected)) w.workBubble = workBubble(w.el, 0, -51);
+    if (on && !(w.workBubble && w.workBubble.isConnected)) w.workBubble = workBubble(w.el, 0, -51, roleText[w.agent.id]);
     if (!on && w.workBubble) { w.workBubble.remove(); w.workBubble = null; }
   }
 
@@ -421,6 +422,7 @@
     meetSpots = [];
     marks = {};
     missions = {};
+    roleText = {};
     let seq = 0;
     (data.dispatch || []).forEach((d) => {
       if (marks[d.manager_id] !== "new") marks[d.manager_id] = d.state;
@@ -428,6 +430,11 @@
       if (d.phase === "new") missions[d.manager_id] = "desk";
       else if (d.phase === "briefing") crew.forEach((id) => { if (!missions[id]) missions[id] = "meet:" + seq++; });
       else if (d.phase === "working") crew.forEach((id) => { if (!missions[id]) missions[id] = "work"; });
+      if (d.phase === "working") roleText[d.manager_id] = "📋 Koordinasi";
+      if (d.lead_id && (d.phase === "working" || d.phase === "waiting")) {
+        missions[d.lead_id] = missions[d.lead_id] || "work";
+        roleText[d.lead_id] = "👀 Mengawasi";
+      }
     });
     const rects = [];
     let extra = 0;
@@ -687,7 +694,7 @@
         render(host, data, (room, node) => open && open(room, node, data.pending_approvals));
         if (stamp) stamp.textContent = data.generated_at;
         clearTimeout(fastTimer);   // ada tugas masuk/briefing: segarkan lebih sering agar animasi mengikuti
-        if (data.dispatch && data.dispatch.length) fastTimer = setTimeout(load, 8000);
+        if ((data.dispatch || []).some((d) => d.phase === "new" || d.phase === "briefing")) fastTimer = setTimeout(load, 8000);
       } catch (err) {
         host.innerHTML = '<div class="loading">Peta kantor gagal dimuat. Muat ulang halaman.</div>';
       }

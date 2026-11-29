@@ -286,10 +286,12 @@ def load_task(con, task_id):
     scope, params = task_scope_sql()
     task = con.execute(
         f"""
-        SELECT t.*, d.name AS dept_name, d.color AS dept_color, a.name AS agent_name,
-               a.user_id AS agent_user_id, u.username AS creator
+        SELECT t.*, d.name AS dept_name, d.color AS dept_color, a.name AS agent_name, a.title AS agent_title,
+               a.user_id AS agent_user_id, u.username AS creator, l.name AS lead_name, z.name AS coordinator_name
         FROM tasks t JOIN departments d ON d.id = t.department_id
         LEFT JOIN agents a ON a.id = t.agent_id
+        LEFT JOIN agents l ON l.id = t.lead_id
+        LEFT JOIN agents z ON z.id = t.coordinator_id
         LEFT JOIN users u ON u.id = t.created_by
         WHERE t.id = ? AND {scope}
         """,
@@ -427,11 +429,11 @@ def api_office():
         # di Ruang Meeting -> semua kembali ke meja masing-masing selama Claude mengerjakan.
         marks = ",".join("?" * len(boss_ids))
         dispatch = con.execute(
-            "SELECT t.id, t.status, t.agent_id, t.coordinator_id, t.checked_at,"
+            "SELECT t.id, t.status, t.agent_id, t.coordinator_id, t.lead_id, t.checked_at,"
             " EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id = t.id AND r.status = 'running') AS running,"
             " (SELECT group_concat(a.id) FROM agents a WHERE a.department_id = t.department_id"
             "   AND a.is_active = 1) AS team"
-            f" FROM tasks t WHERE t.status IN ('queued', 'in_progress') AND ((t.checked_at IS NULL"
+            f" FROM tasks t WHERE t.status IN ('queued', 'in_progress', 'waiting_approval') AND ((t.checked_at IS NULL"
             f" AND t.agent_id IN ({marks})) OR t.coordinator_id IN ({marks}))",
             boss_ids * 2).fetchall() if boss_ids else []
 
@@ -470,11 +472,14 @@ def api_office():
         "dispatch": [{
             "task_id": t["id"], "manager_id": t["coordinator_id"] or t["agent_id"],
             "state": "checked" if t["checked_at"] else "new",
-            "phase": "new" if not t["checked_at"] else "briefing" if t["status"] == "queued" else "working",
+            "phase": ("new" if not t["checked_at"] else "briefing" if t["status"] == "queued"
+                      else "waiting" if t["status"] == "waiting_approval" else "working"),
+            "lead_id": t["lead_id"],
             "delegate_id": t["agent_id"] if t["checked_at"] and t["agent_id"] != t["coordinator_id"] else None,
             "team_ids": [int(i) for i in (t["team"] or "").split(",")
                          if i and int(i) not in boss_ids] if t["checked_at"] else [],
-        } for t in dispatch if not t["checked_at"] or t["status"] == "queued" or t["running"]],
+        } for t in dispatch if not t["checked_at"] or t["status"] == "queued" or t["running"]
+            or (t["status"] == "waiting_approval" and t["lead_id"])],   # Lead tetap mengawasi dari mejanya
         "kpi": {k: v for k, v in kpi.items() if k != "backup_time"},
         "generated_at": datetime.now().strftime("%H:%M:%S"),
     })
@@ -1494,14 +1499,20 @@ def approval_decision(approval_id):
         if approval["task_id"]:
             # Disetujui: tugas lanjut diproses. Ditolak: tugas ditandai gagal.
             new_task_status = "in_progress" if decision == "approved" else "failed"
-            task = con.execute("SELECT title, status, agent_id, stage FROM tasks WHERE id = ?",
+            task = con.execute("SELECT title, status, agent_id, stage, department_id, lead_id FROM tasks WHERE id = ?",
                                (approval["task_id"],)).fetchone()
             if task and task["status"] == "waiting_approval" and decision == "approved" and task["stage"]:
                 next_stage = s.NEXT_STAGE.get(task["stage"])   # alur bertahap: naik ke tahap berikutnya
                 if next_stage:
-                    con.execute("UPDATE tasks SET stage = ? WHERE id = ?", (next_stage, approval["task_id"]))
+                    worker = task["agent_id"]
+                    if task["lead_id"]:   # Lead membagi tahap berikutnya ke anggota yang jabatannya cocok
+                        pick = supervisor.pick_worker(con, task["department_id"], next_stage, task["agent_id"])
+                        worker = pick["id"] if pick else worker
+                    con.execute("UPDATE tasks SET stage = ?, agent_id = ? WHERE id = ?",
+                                (next_stage, worker, approval["task_id"]))
                     s.audit(con, user["id"], "task_updated", "task", approval["task_id"],
-                            {"title": task["title"], "changes": {"stage": [task["stage"], next_stage]}})
+                            {"title": task["title"], "changes": {"stage": [task["stage"], next_stage],
+                                                                 "agent_id": [task["agent_id"], worker]}})
             if task and task["status"] == "waiting_approval":
                 con.execute(
                     """
@@ -1516,7 +1527,7 @@ def approval_decision(approval_id):
                     "title": task["title"], "old": "waiting_approval", "new": new_task_status,
                     "note": f"Keputusan persetujuan #{approval_id}",
                 })
-                s.notify(con, [agent_user_id(con, task["agent_id"])], "approval",
+                s.notify(con, [agent_user_id(con, next_stage and worker or task["agent_id"])], "approval",
                          f"Persetujuan {s.APPROVAL_LABELS[decision].lower()}: {approval['title']}",
                          url_for("task_detail", task_id=approval["task_id"]), skip=user["id"])
         s.notify(con, [approval["requested_by"]], "approval",

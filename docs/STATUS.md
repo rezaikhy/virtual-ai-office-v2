@@ -11,7 +11,7 @@ Terakhir diperbarui: 29 Nov 2026
 - Berjalan: Flask + SQLite, server otomatis start saat login Windows (`scripts\server.ps1`, autostart di folder Startup).
 - Akses HP/laptop lain: Tailscale Serve, tailnet saja (https://csoamb.taila0a370.ts.net). Jangan pakai funnel.
 - Agen bekerja lewat Claude Code CLI dengan akun **Pro** Owner (kredit penggunaan OFF, US$0). Tanpa API key.
-- Migrasi terakhir: `009_task_pipeline`. Test: 57 lulus. Penjaga biaya: 10 cek, AMAN (29 Nov).
+- Migrasi terakhir: `010_task_lead`. Test: 57 lulus. Penjaga biaya: 10 cek, AMAN (29 Nov).
 
 ## Fitur utama (sudah selesai)
 - Kantor virtual isometrik, agen jalan-jalan & ngobrol (tanpa kuota), cari/filter per divisi & nama.
@@ -33,6 +33,10 @@ Terakhir diperbarui: 29 Nov 2026
   -> briefing di Ruang Meeting bersama SEMUA agen aktif divisi itu (~45 dtk) -> agen divisi mulai; selama Claude
   bekerja, Zahra & tim duduk di meja masing-masing dengan gelembung "💻 Proses…". Animasi dari `dispatch` di `/api/office`.
 - Peta: nama divisi + jumlah aktif tampil di luar peta (legenda di bawah peta, bisa diklik); ruang 1 sel muat 6 meja.
+- **Pembagian dalam divisi**: Zahra (agen utama) meneruskan ke Team Lead (`tasks.lead_id`, jabatan memuat "Lead")
+  yang hanya mengawasi & melapor ke Zahra (laporan di deskripsi persetujuan tiap tahap). Pekerja tiap tahap = anggota
+  yang jabatannya cocok (`supervisor.STAGE_ROLES`, mis. Riset->Strategist, Produksi->Producer, Posting->Specialist),
+  bergilir agar semua anggota kebagian. Peta: Lead "👀 Mengawasi" di mejanya, Zahra "📋 Koordinasi".
 - **Alur bertahap** (`tasks.stage`): Riset -> Produksi -> Posting -> Analisa; tiap tahap minta persetujuan Owner,
   catatan persetujuan (maks 2000) + hasil tahap sebelumnya diteruskan ke prompt tahap berikutnya.
 - **Riset web** (`tasks.web_research`): agen hanya dapat WebSearch/WebFetch (baca halaman publik), kuota Pro.
